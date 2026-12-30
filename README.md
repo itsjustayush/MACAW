@@ -129,7 +129,7 @@ PYTHONPATH=sdk/python python3 examples/two_agent_demo.py
 | **M3** | Python and Go SDKs, agent discovery, and live two-agent demo | **Complete (`v0.1-alpha`)** |
 | **M4** | Shared Context Spaces, HLC log, `context.sync`, tombstones, and `allowed_paths` overlap detection | **Complete (core + Git CI kit)** |
 | **M5** | Persistent WAL storage, real Ed25519 keyfiles, bearer auth, capability enforcement, Work Graph, and conflict resolution | **Complete (pure stdlib)** |
-| **M6** | Federation, distributed deployments, and MCP/Ollama/OpenAI adapters | Planned |
+| **M6** | Federated hub-to-hub discovery/relay, domain trust policies, and MCP/Ollama/OpenAI adapters | **Complete (`v0.1.0-alpha`)** |
 
 ## License
 

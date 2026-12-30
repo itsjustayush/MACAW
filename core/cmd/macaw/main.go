@@ -18,6 +18,7 @@ import (
 
 	"github.com/itsjustayush/MACAW/core/channels"
 	"github.com/itsjustayush/MACAW/core/collaboration"
+	"github.com/itsjustayush/MACAW/core/federation"
 	"github.com/itsjustayush/MACAW/core/identity"
 	"github.com/itsjustayush/MACAW/core/protocol"
 	"github.com/itsjustayush/MACAW/core/storage"
@@ -380,7 +381,10 @@ Commands:
   tasks     [--project ID] [--url URL] [--token TOK]
   conflicts [--scope ID] [--url URL] [--token TOK]
   resolve   <conflict_id> --by <actor> --note TEXT [--url URL] [--token TOK]
-  graph     [--project ID] [--json] [--url URL] [--token TOK]`)
+  graph     [--project ID] [--json] [--url URL] [--token TOK]
+  peer      add <id> --peer-url URL [--trust LEVEL] [--owner-key-b64 B64] [--peer-token TOK] [--url URL] [--token TOK]
+  peer      list [--url URL] [--token TOK]
+  peer      sync [--peer-id ID] [--url URL] [--token TOK]`)
 }
 
 func main() {
@@ -414,6 +418,8 @@ func main() {
 		err = cmdResolve(args)
 	case "graph":
 		err = cmdGraph(args)
+	case "peer":
+		err = cmdPeer(args)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -1091,4 +1097,108 @@ func cmdGraph(args []string) error {
 		}
 	}
 	return nil
+}
+
+func cmdPeer(args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: macaw peer <add|list|sync> ...")
+	}
+	sub := args[0]
+	rest := args[1:]
+	switch sub {
+	case "add":
+		if len(rest) < 1 {
+			return fmt.Errorf("usage: macaw peer add <peer_id> --peer-url URL [--trust LEVEL] [--owner-key-b64 B64] [--peer-token TOK] [--url URL] [--token TOK]")
+		}
+		peerID := rest[0]
+		fs := flag.NewFlagSet("peer add", flag.ContinueOnError)
+		peerURL := fs.String("peer-url", "", "remote peer hub base URL (required)")
+		trust := fs.String("trust", string(federation.TrustUntrusted), "trust policy: untrusted|verified_identity|scoped_partner|trusted_peer")
+		ownerB64 := fs.String("owner-key-b64", "", "remote peer owner public key (base64url)")
+		peerToken := fs.String("peer-token", "", "optional bearer token for outbound requests to peer")
+		baseURL := fs.String("url", defaultURL, "local hub base URL")
+		token := fs.String("token", "", "local hub bearer token")
+		if err := fs.Parse(rest[1:]); err != nil {
+			return err
+		}
+		if *peerURL == "" {
+			return fmt.Errorf("--peer-url is required")
+		}
+		body, _ := json.Marshal(federation.Peer{
+			PeerID:         peerID,
+			BaseURL:        *peerURL,
+			OwnerKeyB64URL: *ownerB64,
+			Trust:          federation.TrustPolicy(*trust),
+			BearerToken:    *peerToken,
+		})
+		req, err := newHTTPReq(http.MethodPost, strings.TrimRight(*baseURL, "/")+"/macaw/v0.1/federation/peers", resolveToken(*token), bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode >= 400 {
+			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(raw))
+		}
+		fmt.Printf("added peer %s (%s) trust=%s\n", peerID, *peerURL, *trust)
+		return nil
+	case "list":
+		fs := flag.NewFlagSet("peer list", flag.ContinueOnError)
+		baseURL := fs.String("url", defaultURL, "local hub base URL")
+		token := fs.String("token", "", "local hub bearer token")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		req, _ := newHTTPReq(http.MethodGet, strings.TrimRight(*baseURL, "/")+"/macaw/v0.1/federation/peers", resolveToken(*token), nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			raw, _ := io.ReadAll(resp.Body)
+			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(raw))
+		}
+		var out struct {
+			Peers []federation.Peer `json:"peers"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			return err
+		}
+		if len(out.Peers) == 0 {
+			fmt.Println("No federated peers configured.")
+			return nil
+		}
+		for _, p := range out.Peers {
+			fmt.Printf("%-20s %-18s %s\n", p.PeerID, p.Trust, p.BaseURL)
+		}
+		return nil
+	case "sync":
+		fs := flag.NewFlagSet("peer sync", flag.ContinueOnError)
+		peerID := fs.String("peer-id", "", "optional single peer_id to sync")
+		baseURL := fs.String("url", defaultURL, "local hub base URL")
+		token := fs.String("token", "", "local hub bearer token")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		body, _ := json.Marshal(map[string]string{"peer_id": *peerID})
+		req, _ := newHTTPReq(http.MethodPost, strings.TrimRight(*baseURL, "/")+"/macaw/v0.1/federation/sync", resolveToken(*token), bytes.NewReader(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode >= 400 {
+			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(raw))
+		}
+		fmt.Println(string(raw))
+		return nil
+	default:
+		return fmt.Errorf("unknown peer subcommand: %s", sub)
+	}
 }

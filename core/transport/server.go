@@ -13,6 +13,7 @@ import (
 	"github.com/itsjustayush/MACAW/core/channels"
 	"github.com/itsjustayush/MACAW/core/collaboration"
 	contextstore "github.com/itsjustayush/MACAW/core/context"
+	"github.com/itsjustayush/MACAW/core/federation"
 	"github.com/itsjustayush/MACAW/core/identity"
 	"github.com/itsjustayush/MACAW/core/messaging"
 	"github.com/itsjustayush/MACAW/core/protocol"
@@ -39,15 +40,16 @@ type Config struct {
 
 // Server implements the MACAW v0.1 HTTP + WebSocket reference runtime.
 type Server struct {
-	cfg       Config
-	registry  *registry.Registry
-	dedup     *messaging.Deduplicator
-	ctxStore  *contextstore.Store
-	tasks     *collaboration.Tracker
-	channels  *channels.Broker
-	store     storage.Store
-	replaying bool
-	nowFn     func() time.Time
+	cfg        Config
+	registry   *registry.Registry
+	dedup      *messaging.Deduplicator
+	ctxStore   *contextstore.Store
+	tasks      *collaboration.Tracker
+	channels   *channels.Broker
+	federation *federation.Manager
+	store      storage.Store
+	replaying  bool
+	nowFn      func() time.Time
 
 	mu           sync.RWMutex
 	trustedInsts map[string]ed25519.PublicKey // instance_key_id -> pubkey
@@ -78,6 +80,7 @@ func NewServer(cfg Config) *Server {
 		ctxStore:     contextstore.New(),
 		tasks:        collaboration.New(),
 		channels:     channels.New(),
+		federation:   federation.New(),
 		store:        cfg.Store,
 		nowFn:        nowFn,
 		trustedInsts: make(map[string]ed25519.PublicKey),
@@ -109,6 +112,11 @@ func (s *Server) Channels() *channels.Broker {
 	return s.channels
 }
 
+// Federation returns the server's Federation Manager.
+func (s *Server) Federation() *federation.Manager {
+	return s.federation
+}
+
 // RegisterTrustedInstance adds an Instance Ed25519 key explicitly (e.g., pre-shared/test fixtures).
 func (s *Server) RegisterTrustedInstance(keyID string, pub ed25519.PublicKey) {
 	s.mu.Lock()
@@ -131,6 +139,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/macaw/v0.1/tokens", s.withHubAuth(s.handleTokens))
 	mux.HandleFunc("/macaw/v0.1/channels", s.withHubAuth(s.handleChannels))
 	mux.HandleFunc("/macaw/v0.1/channels/", s.withHubAuth(s.handleChannelSubroute))
+	mux.HandleFunc("/macaw/v0.1/federation/peers", s.withHubAuth(s.handleFederationPeers))
+	mux.HandleFunc("/macaw/v0.1/federation/directory", s.withHubAuth(s.handleFederationDirectory))
+	mux.HandleFunc("/macaw/v0.1/federation/sync", s.withHubAuth(s.handleFederationSync))
+	mux.HandleFunc("/macaw/v0.1/federation/relay", s.withHubAuth(s.handleFederationRelay))
+	mux.HandleFunc("/macaw/v0.1/federation/receive", s.withHubAuth(s.handleFederationReceive))
 	mux.HandleFunc("/macaw/v0.1/messages", s.withHubAuth(s.handleMessages))
 	mux.HandleFunc("/macaw/v0.1/ws", s.withHubAuth(s.handleWS))
 	return mux

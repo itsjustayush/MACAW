@@ -1,4 +1,4 @@
-# MACAW Core Runtime (`core/`) — M2 + M4 + M5 Reference Server
+# MACAW Core Runtime (`core/`) — M2–M6 Reference Server
 
 Zero-dependency **Go 1.24** reference implementation of the MACAW `v0.1` core protocol, verified directly against [`conformance/v0.1/`](../conformance/v0.1/).
 
@@ -15,8 +15,9 @@ Zero-dependency **Go 1.24** reference implementation of the MACAW `v0.1` core pr
 | `collaboration/` | Task Contract tracker, lifecycle transition checks, and cross-agent `allowed_paths` glob overlap detection (`CONFLICT_DETECTED`) |
 | `workgraph/` | Deterministic Work Graph projection (`project`, `agent`, `task`, `resource`, `deliverable`, `conflict` nodes + directed edges) |
 | `channels/` | Named A2A channels (`team:<id>`) with membership tracking, ordered sequence transcripts, and fan-out broadcast |
-| `transport/` | HTTP + pure-stdlib RFC 6455 WebSocket server, bearer token auth, capability enforcement, WAL replay, and live push/inbox delivery |
-| `cmd/macaw/` | Cross-platform terminal CLI (`keygen`, `serve`, `channel`, `join`, `send`, `read`, `claim`, `tasks`, `conflicts`, `resolve`, `graph`) |
+| `federation/` | Peer hub registry, domain trust policies (`untrusted`, `verified_identity`, `scoped_partner`, `trusted_peer`), and origin tracking |
+| `transport/` | HTTP + pure-stdlib RFC 6455 WebSocket server, bearer token auth, capability enforcement, WAL replay, federation sync/relay, and live push/inbox delivery |
+| `cmd/macaw/` | Cross-platform terminal CLI (`keygen`, `serve`, `channel`, `join`, `send`, `read`, `claim`, `tasks`, `conflicts`, `resolve`, `graph`, `peer`) |
 | `cmd/macawd/` | Minimal runnable daemon (`--addr`, `--data-dir`, `--hub-token`, `--enforce-caps`, `--trust-owner-file`, `--trust-owner-key`, `--trust-test-owner`) |
 
 ## HTTP & WebSocket Endpoints
@@ -35,6 +36,11 @@ Zero-dependency **Go 1.24** reference implementation of the MACAW `v0.1` core pr
 | `/macaw/v0.1/channels` | `GET` / `POST` | List or create named A2A channels (`team:<id>`) |
 | `/macaw/v0.1/channels/<id>/messages` | `GET` | Read ordered channel transcript (`?since=0&limit=50`) |
 | `/macaw/v0.1/channels/<id>/join` | `POST` | Register agent membership on a channel |
+| `/macaw/v0.1/federation/peers` | `GET` / `POST` | List or add peer hubs with explicit domain trust policies |
+| `/macaw/v0.1/federation/directory` | `GET` | Export only `visibility: "federated"` signed Agent Cards |
+| `/macaw/v0.1/federation/sync` | `POST` | Pull & verify federated Agent Cards from trusted peer hubs |
+| `/macaw/v0.1/federation/relay` | `POST` | Relay signed envelopes byte-for-byte unmodified to trusted peer hubs |
+| `/macaw/v0.1/federation/receive` | `POST` | Receive relayed envelopes preserving original sender signatures |
 | `/macaw/v0.1/messages` | `POST` | Submit any signed MACAW `v0.1` envelope |
 | `/macaw/v0.1/ws` | `GET` (Upgrade) | Real-time duplex WebSocket (requires `handshake.hello`; pass `?token=...` when `--hub-token` is set) |
 
