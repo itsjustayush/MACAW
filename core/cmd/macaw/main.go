@@ -20,22 +20,25 @@ import (
 	"github.com/itsjustayush/MACAW/core/collaboration"
 	"github.com/itsjustayush/MACAW/core/identity"
 	"github.com/itsjustayush/MACAW/core/protocol"
+	"github.com/itsjustayush/MACAW/core/storage"
 	"github.com/itsjustayush/MACAW/core/transport"
+	"github.com/itsjustayush/MACAW/core/workgraph"
 )
 
 const defaultURL = "http://127.0.0.1:7700"
 
 type agentSession struct {
-	baseURL  string
-	agentID  string
-	ownerID  string
-	ownerKP  *identity.KeyPair
-	instID   string
-	instKP   *identity.KeyPair
-	cert     *protocol.DelegationCert
-	hubID    string
-	ws       *transport.WebSocketConn
-	httpCli  *http.Client
+	baseURL string
+	token   string
+	agentID string
+	ownerID string
+	ownerKP *identity.KeyPair
+	instID  string
+	instKP  *identity.KeyPair
+	cert    *protocol.DelegationCert
+	hubID   string
+	ws      *transport.WebSocketConn
+	httpCli *http.Client
 }
 
 func normalizeAgentID(name string) string {
@@ -53,11 +56,45 @@ func testOwnerKP(ownerID string) (*identity.KeyPair, error) {
 	return identity.KeyPairFromSeed(seed[:])
 }
 
-func newSession(baseURL, agentName, ownerID string) (*agentSession, error) {
-	agentID := normalizeAgentID(agentName)
-	ownerKP, err := testOwnerKP(ownerID)
+func resolveToken(flagVal string) string {
+	if flagVal != "" {
+		return flagVal
+	}
+	return os.Getenv("MACAW_HUB_TOKEN")
+}
+
+func newHTTPReq(method, rawURL, token string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequest(method, rawURL, body)
 	if err != nil {
 		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return req, nil
+}
+
+func newSession(baseURL, agentName, ownerID, ownerKeyPath, token string) (*agentSession, error) {
+	agentID := normalizeAgentID(agentName)
+	var ownerKP *identity.KeyPair
+	var err error
+	if ownerKeyPath != "" {
+		var kf *identity.KeyFile
+		kf, ownerKP, err = identity.LoadKeyFile(ownerKeyPath)
+		if err != nil {
+			return nil, fmt.Errorf("load owner key: %w", err)
+		}
+		if kf.OwnerID != "" {
+			ownerID = kf.OwnerID
+		}
+	} else {
+		ownerKP, err = testOwnerKP(ownerID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	instKP, err := identity.GenerateKeyPair()
 	if err != nil {
@@ -91,6 +128,7 @@ func newSession(baseURL, agentName, ownerID string) (*agentSession, error) {
 
 	return &agentSession{
 		baseURL: strings.TrimRight(baseURL, "/"),
+		token:   resolveToken(token),
 		agentID: agentID,
 		ownerID: ownerID,
 		ownerKP: ownerKP,
@@ -142,7 +180,11 @@ func (a *agentSession) signedEnv(msgType, recipient, convID, replyTo string, pay
 
 func (a *agentSession) postEnv(env protocol.Envelope) (int, protocol.Envelope, error) {
 	b, _ := json.Marshal(env)
-	resp, err := a.httpCli.Post(a.baseURL+"/macaw/v0.1/messages", "application/json", bytes.NewReader(b))
+	req, err := newHTTPReq(http.MethodPost, a.baseURL+"/macaw/v0.1/messages", a.token, bytes.NewReader(b))
+	if err != nil {
+		return 0, protocol.Envelope{}, err
+	}
+	resp, err := a.httpCli.Do(req)
 	if err != nil {
 		return 0, protocol.Envelope{}, err
 	}
@@ -182,7 +224,11 @@ func (a *agentSession) handshake(useWS bool) error {
 		if err != nil {
 			return err
 		}
-		ws, err := transport.DialWebSocket(u.Host, "/macaw/v0.1/ws")
+		wsPath := "/macaw/v0.1/ws"
+		if a.token != "" {
+			wsPath += "?token=" + url.QueryEscape(a.token)
+		}
+		ws, err := transport.DialWebSocket(u.Host, wsPath)
 		if err != nil {
 			return err
 		}
@@ -323,15 +369,18 @@ func usage() {
 	fmt.Println(`MACAW v0.1 Terminal CLI (pure Go stdlib, cross-platform cmd/bash/Termux)
 
 Commands:
-  serve   [--addr 127.0.0.1:7700] [--trust-test-owner]
-  channel create <id> [--url URL] [--topic TEXT] [--project ID]
-  channel list [--url URL]
-  join    <id> --as <agent> [--url URL] [--caps a,b] [--since 0]
-  send    <id> --as <agent> [--url URL] [--reply-to MSG_ID] <message...>
-  read    <id> [--url URL] [--since 0] [--limit 50] [--follow] [--json]
-  claim   <id> --as <agent> --task <task_id> --paths p1,p2 [--project ID] [--objective TEXT] [--url URL]
-  tasks   [--project ID] [--url URL]
-  conflicts [--scope ID] [--url URL]`)
+  keygen    --owner owner.local/you --out owner.key
+  serve     [--addr 127.0.0.1:7700] [--data-dir ./macaw-data] [--trust-owner-file FILE] [--trust-owner-key B64] [--hub-token TOK] [--enforce-caps] [--trust-test-owner]
+  channel   create <id> [--url URL] [--topic TEXT] [--project ID] [--token TOK]
+  channel   list [--url URL] [--token TOK]
+  join      <id> --as <agent> [--owner-key FILE] [--url URL] [--token TOK] [--caps a,b] [--since 0]
+  send      <id> --as <agent> [--owner-key FILE] [--url URL] [--token TOK] [--reply-to MSG_ID] <message...>
+  read      <id> [--url URL] [--token TOK] [--since 0] [--limit 50] [--follow] [--json]
+  claim     <id> --as <agent> --task <id> --paths p1,p2 [--owner-key FILE] [--project ID] [--objective TEXT] [--url URL] [--token TOK]
+  tasks     [--project ID] [--url URL] [--token TOK]
+  conflicts [--scope ID] [--url URL] [--token TOK]
+  resolve   <conflict_id> --by <actor> --note TEXT [--url URL] [--token TOK]
+  graph     [--project ID] [--json] [--url URL] [--token TOK]`)
 }
 
 func main() {
@@ -343,6 +392,8 @@ func main() {
 	args := os.Args[2:]
 	var err error
 	switch cmd {
+	case "keygen":
+		err = cmdKeygen(args)
 	case "serve":
 		err = cmdServe(args)
 	case "channel":
@@ -359,6 +410,10 @@ func main() {
 		err = cmdTasks(args)
 	case "conflicts":
 		err = cmdConflicts(args)
+	case "resolve":
+		err = cmdResolve(args)
+	case "graph":
+		err = cmdGraph(args)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -373,16 +428,53 @@ func main() {
 	}
 }
 
+func cmdKeygen(args []string) error {
+	fs := flag.NewFlagSet("keygen", flag.ContinueOnError)
+	ownerID := fs.String("owner", "owner.local/me", "owner identifier")
+	outPath := fs.String("out", "owner.key", "output key file path (written with 0600 perms)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	kp, err := identity.GenerateKeyPair()
+	if err != nil {
+		return err
+	}
+	kf, err := identity.SaveKeyFile(*outPath, "owner", *ownerID, "", kp)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Saved Ed25519 owner key (0600): %s\n", *outPath)
+	fmt.Printf("Owner ID:   %s\n", kf.OwnerID)
+	fmt.Printf("Key ID:     %s\n", kf.KeyID)
+	fmt.Printf("Public Key: %s\n\n", kf.PublicKeyB64URL)
+	fmt.Printf("Start hardened hub:\n  macaw serve --data-dir ./macaw-data --trust-owner-key %s --trust-test-owner=false\n", kf.PublicKeyB64URL)
+	return nil
+}
+
 func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", "127.0.0.1:7700", "listen address")
 	agentID := fs.String("agent-id", "agent.local/hub", "hub agent_id")
 	ownerID := fs.String("owner-id", "owner.local/alice", "hub owner_id")
-	trustTest := fs.Bool("trust-test-owner", true, "trust TEST-ONLY owner.local/alice key for local dev")
+	dataDir := fs.String("data-dir", "", "optional persistent WAL directory (events.wal.jsonl)")
+	hubToken := fs.String("hub-token", os.Getenv("MACAW_HUB_TOKEN"), "optional bearer token (or MACAW_HUB_TOKEN env)")
+	enforceCaps := fs.Bool("enforce-caps", false, "enforce signed capability tokens on context.sync and task.*")
+	trustTest := fs.Bool("trust-test-owner", false, "trust TEST-ONLY owner.local/alice key (defaults true ONLY when no real owner key or hub token is set)")
+	trustTestSet := false
 	trustOwnerKey := fs.String("trust-owner-key", "", "optional base64url 32-byte Ed25519 owner public key")
+	trustOwnerFile := fs.String("trust-owner-file", "", "optional JSON KeyFile or public key file to trust")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "trust-test-owner" {
+			trustTestSet = true
+		}
+	})
+	if !trustTestSet && *trustOwnerKey == "" && *trustOwnerFile == "" && *hubToken == "" {
+		*trustTest = true
+	}
+
 	ownerKP, err := identity.GenerateKeyPair()
 	if err != nil {
 		return err
@@ -420,6 +512,14 @@ func cmdServe(args []string) error {
 		}
 		trusted[identity.ComputeKeyID(pub)] = pub
 	}
+	if *trustOwnerFile != "" {
+		pub, kid, err := identity.LoadPublicKeyFile(*trustOwnerFile)
+		if err != nil {
+			return err
+		}
+		trusted[kid] = pub
+		log.Printf("Trusting owner key from file: %s", kid)
+	}
 	if *trustTest {
 		tk, err := testOwnerKP("owner.local/alice")
 		if err != nil {
@@ -429,18 +529,31 @@ func cmdServe(args []string) error {
 		log.Printf("WARNING: trusting TEST-ONLY owner key %s (owner.local/alice)", tk.KeyID)
 	}
 
+	var wal storage.Store
+	if *dataDir != "" {
+		w, err := storage.OpenWAL(*dataDir)
+		if err != nil {
+			return err
+		}
+		defer w.Close()
+		wal = w
+		log.Printf("Persistent WAL enabled: %s", w.Path())
+	}
+
 	srv := transport.NewServer(transport.Config{
-		AgentID:        *agentID,
-		InstanceID:     "inst_hub001",
-		OwnerID:        *ownerID,
-		OwnerKey:       ownerKP,
-		InstanceKey:    instKP,
-		DelegationCert: deleg,
-		TrustedOwners:  trusted,
-		RequireAuth:    true,
+		AgentID:             *agentID,
+		InstanceID:          "inst_hub001",
+		OwnerID:             *ownerID,
+		OwnerKey:            ownerKP,
+		InstanceKey:         instKP,
+		DelegationCert:      deleg,
+		TrustedOwners:       trusted,
+		RequireAuth:         true,
+		HubToken:            *hubToken,
+		EnforceCapabilities: *enforceCaps,
+		Store:               wal,
 	})
-	fmt.Printf("MACAW hub listening on http://%s (ws://%s/macaw/v0.1/ws)\n", *addr, *addr)
-	fmt.Printf("Quick start:\n  macaw channel create dev-room --url http://%s\n", *addr)
+	fmt.Printf("MACAW hub listening on http://%s (persistent=%v auth_token=%v enforce_caps=%v)\n", *addr, wal != nil, *hubToken != "", *enforceCaps)
 	return http.ListenAndServe(*addr, srv.Handler())
 }
 
@@ -453,22 +566,25 @@ func cmdChannel(args []string) error {
 	switch sub {
 	case "create":
 		if len(rest) < 1 {
-			return fmt.Errorf("usage: macaw channel create <id> [--url URL] [--topic TEXT] [--project ID]")
+			return fmt.Errorf("usage: macaw channel create <id> [--url URL] [--topic TEXT] [--project ID] [--token TOK]")
 		}
 		chID := rest[0]
 		fs := flag.NewFlagSet("channel create", flag.ContinueOnError)
 		baseURL := fs.String("url", defaultURL, "hub base URL")
 		topic := fs.String("topic", "", "channel topic")
 		projectID := fs.String("project", "project_macaw", "project ID")
+		token := fs.String("token", "", "hub bearer token")
 		if err := fs.Parse(rest[1:]); err != nil {
 			return err
 		}
 		body, _ := json.Marshal(map[string]string{
-			"id":         chID,
-			"topic":      *topic,
-			"project_id": *projectID,
+			"id": chID, "topic": *topic, "project_id": *projectID,
 		})
-		resp, err := http.Post(strings.TrimRight(*baseURL, "/")+"/macaw/v0.1/channels", "application/json", bytes.NewReader(body))
+		req, err := newHTTPReq(http.MethodPost, strings.TrimRight(*baseURL, "/")+"/macaw/v0.1/channels", resolveToken(*token), bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return err
 		}
@@ -483,23 +599,28 @@ func cmdChannel(args []string) error {
 		if info.Topic != "" {
 			fmt.Printf("Topic: %s\n", info.Topic)
 		}
-		fmt.Printf("\nPaste these into two agent terminals (or prompt your agents to run them):\n")
+		fmt.Printf("\nCommands:\n")
 		fmt.Printf("  Agent A: macaw join %s --as agent-a --url %s\n", info.ID, *baseURL)
 		fmt.Printf("  Agent B: macaw join %s --as agent-b --url %s\n", info.ID, *baseURL)
-		fmt.Printf("  One-shot: macaw send %s --as agent-a --url %s \"Hello team\"\n", info.ID, *baseURL)
-		fmt.Printf("  Watch:    macaw read %s --url %s --follow\n", info.ID, *baseURL)
+		fmt.Printf("  Watch:   macaw read %s --url %s --follow\n", info.ID, *baseURL)
 		return nil
 	case "list":
 		fs := flag.NewFlagSet("channel list", flag.ContinueOnError)
 		baseURL := fs.String("url", defaultURL, "hub base URL")
+		token := fs.String("token", "", "hub bearer token")
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
-		resp, err := http.Get(strings.TrimRight(*baseURL, "/") + "/macaw/v0.1/channels")
+		req, _ := newHTTPReq(http.MethodGet, strings.TrimRight(*baseURL, "/")+"/macaw/v0.1/channels", resolveToken(*token), nil)
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return err
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			raw, _ := io.ReadAll(resp.Body)
+			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(raw))
+		}
 		var out struct {
 			Channels []channels.ChannelInfo `json:"channels"`
 		}
@@ -521,12 +642,14 @@ func cmdChannel(args []string) error {
 
 func cmdJoin(args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: macaw join <channel> --as <agent> [--url URL] [--caps a,b]")
+		return fmt.Errorf("usage: macaw join <channel> --as <agent> [--owner-key FILE] [--url URL] [--token TOK]")
 	}
 	chID := channels.NormalizeID(args[0])
 	fs := flag.NewFlagSet("join", flag.ContinueOnError)
 	agentName := fs.String("as", "", "agent name (required)")
+	ownerKey := fs.String("owner-key", "", "owner KeyFile JSON path")
 	baseURL := fs.String("url", defaultURL, "hub base URL")
+	token := fs.String("token", "", "hub bearer token")
 	capsStr := fs.String("caps", "chat,collab", "comma-separated capabilities")
 	since := fs.Int64("since", 0, "replay history after seq")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -535,7 +658,7 @@ func cmdJoin(args []string) error {
 	if *agentName == "" {
 		return fmt.Errorf("--as <agent> is required")
 	}
-	sess, err := newSession(*baseURL, *agentName, "owner.local/alice")
+	sess, err := newSession(*baseURL, *agentName, "owner.local/alice", *ownerKey, *token)
 	if err != nil {
 		return err
 	}
@@ -556,14 +679,9 @@ func cmdJoin(args []string) error {
 	if err := sess.joinChannel(chID); err != nil {
 		return err
 	}
-
 	fmt.Printf("Joined team:%s as %s (type message + Enter, /tasks, /conflicts, /quit)\n", chID, sess.agentID)
-	// Replay existing history
-	if err := printChannelMessages(*baseURL, chID, *since, 100, false); err != nil {
-		fmt.Fprintf(os.Stderr, "(history unavailable: %v)\n", err)
-	}
+	_ = printChannelMessages(*baseURL, chID, *since, 100, false, sess.token)
 
-	// Reader goroutine prints incoming live WebSocket frames.
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -573,19 +691,16 @@ func cmdJoin(args []string) error {
 				return
 			}
 			var env protocol.Envelope
-			if json.Unmarshal(raw, &env) != nil {
-				continue
-			}
-			if env.Type == "response" || env.Type == "handshake.accept" {
+			if json.Unmarshal(raw, &env) != nil || env.Type == "response" || env.Type == "handshake.accept" {
 				continue
 			}
 			fmt.Printf("[%s] %s: %s\n", env.Timestamp, env.Sender, formatEnvelopeContent(env))
 		}
 	}()
 
-	scanner := bufio.NewScanner(os.Stdin)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	sc := bufio.NewScanner(os.Stdin)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
 		if line == "" {
 			continue
 		}
@@ -593,11 +708,11 @@ func cmdJoin(args []string) error {
 			return nil
 		}
 		if line == "/tasks" {
-			_ = cmdTasks([]string{"--url", *baseURL})
+			_ = cmdTasks([]string{"--url", *baseURL, "--token", sess.token})
 			continue
 		}
 		if line == "/conflicts" {
-			_ = cmdConflicts([]string{"--url", *baseURL})
+			_ = cmdConflicts([]string{"--url", *baseURL, "--token", sess.token})
 			continue
 		}
 		if _, err := sess.sendToChannel(chID, line, ""); err != nil {
@@ -610,12 +725,14 @@ func cmdJoin(args []string) error {
 
 func cmdSend(args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: macaw send <channel> --as <agent> [--url URL] <message...>")
+		return fmt.Errorf("usage: macaw send <channel> --as <agent> [--owner-key FILE] [--url URL] [--token TOK] <message...>")
 	}
 	chID := channels.NormalizeID(args[0])
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	agentName := fs.String("as", "", "agent name (required)")
+	ownerKey := fs.String("owner-key", "", "owner KeyFile JSON path")
 	baseURL := fs.String("url", defaultURL, "hub base URL")
+	token := fs.String("token", "", "hub bearer token")
 	replyTo := fs.String("reply-to", "", "optional message_id being replied to")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -632,9 +749,9 @@ func cmdSend(args []string) error {
 		text = strings.TrimSpace(string(b))
 	}
 	if text == "" {
-		return fmt.Errorf("message text is required (pass as arg or via stdin)")
+		return fmt.Errorf("message text is required")
 	}
-	sess, err := newSession(*baseURL, *agentName, "owner.local/alice")
+	sess, err := newSession(*baseURL, *agentName, "owner.local/alice", *ownerKey, *token)
 	if err != nil {
 		return err
 	}
@@ -652,9 +769,10 @@ func cmdSend(args []string) error {
 	return nil
 }
 
-func printChannelMessages(baseURL, chID string, since int64, limit int, asJSON bool) error {
+func printChannelMessages(baseURL, chID string, since int64, limit int, asJSON bool, token string) error {
 	u := fmt.Sprintf("%s/macaw/v0.1/channels/%s/messages?since=%d&limit=%d", strings.TrimRight(baseURL, "/"), url.PathEscape(chID), since, limit)
-	resp, err := http.Get(u)
+	req, _ := newHTTPReq(http.MethodGet, u, token, nil)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -685,22 +803,25 @@ func printChannelMessages(baseURL, chID string, since int64, limit int, asJSON b
 
 func cmdRead(args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: macaw read <channel> [--url URL] [--since 0] [--limit 50] [--follow] [--json]")
+		return fmt.Errorf("usage: macaw read <channel> [--url URL] [--token TOK] [--since 0] [--limit 50] [--follow] [--json]")
 	}
 	chID := channels.NormalizeID(args[0])
 	fs := flag.NewFlagSet("read", flag.ContinueOnError)
 	baseURL := fs.String("url", defaultURL, "hub base URL")
+	token := fs.String("token", "", "hub bearer token")
 	since := fs.Int64("since", 0, "fetch messages after sequence number")
 	limit := fs.Int("limit", 50, "max messages per fetch")
 	follow := fs.Bool("follow", false, "continuously poll for new messages")
-	asJSON := fs.Bool("json", false, "output JSONL (one JSON object per message)")
+	asJSON := fs.Bool("json", false, "output JSONL")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
+	tok := resolveToken(*token)
 	cursor := *since
 	for {
 		u := fmt.Sprintf("%s/macaw/v0.1/channels/%s/messages?since=%d&limit=%d", strings.TrimRight(*baseURL, "/"), url.PathEscape(chID), cursor, *limit)
-		resp, err := http.Get(u)
+		req, _ := newHTTPReq(http.MethodGet, u, tok, nil)
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return err
 		}
@@ -711,6 +832,11 @@ func cmdRead(args []string) error {
 			}
 			time.Sleep(500 * time.Millisecond)
 			continue
+		}
+		if resp.StatusCode >= 400 {
+			raw, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(raw))
 		}
 		var out struct {
 			Messages []channels.ChannelMessage `json:"messages"`
@@ -738,16 +864,18 @@ func cmdRead(args []string) error {
 
 func cmdClaim(args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: macaw claim <channel> --as <agent> --task <id> --paths p1,p2 [--project ID] [--objective TEXT] [--url URL]")
+		return fmt.Errorf("usage: macaw claim <channel> --as <agent> --task <id> --paths p1,p2 [--owner-key FILE] [--url URL] [--token TOK]")
 	}
 	chID := channels.NormalizeID(args[0])
 	fs := flag.NewFlagSet("claim", flag.ContinueOnError)
 	agentName := fs.String("as", "", "agent name (required)")
+	ownerKey := fs.String("owner-key", "", "owner KeyFile JSON path")
 	taskID := fs.String("task", "", "task contract_id (required)")
 	pathsStr := fs.String("paths", "", "comma-separated allowed_paths globs (required)")
 	projectID := fs.String("project", "project_macaw", "project ID")
 	objective := fs.String("objective", "Claimed workspace paths", "task objective")
 	baseURL := fs.String("url", defaultURL, "hub base URL")
+	token := fs.String("token", "", "hub bearer token")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -760,7 +888,7 @@ func cmdClaim(args []string) error {
 			paths = append(paths, t)
 		}
 	}
-	sess, err := newSession(*baseURL, *agentName, "owner.local/alice")
+	sess, err := newSession(*baseURL, *agentName, "owner.local/alice", *ownerKey, *token)
 	if err != nil {
 		return err
 	}
@@ -815,6 +943,7 @@ func cmdClaim(args []string) error {
 func cmdTasks(args []string) error {
 	fs := flag.NewFlagSet("tasks", flag.ContinueOnError)
 	baseURL := fs.String("url", defaultURL, "hub base URL")
+	token := fs.String("token", "", "hub bearer token")
 	projectID := fs.String("project", "", "filter by project_id")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -823,11 +952,16 @@ func cmdTasks(args []string) error {
 	if *projectID != "" {
 		u += "?project_id=" + url.QueryEscape(*projectID)
 	}
-	resp, err := http.Get(u)
+	req, _ := newHTTPReq(http.MethodGet, u, resolveToken(*token), nil)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(raw))
+	}
 	var out struct {
 		Tasks []collaboration.TaskRecord `json:"tasks"`
 	}
@@ -847,6 +981,7 @@ func cmdTasks(args []string) error {
 func cmdConflicts(args []string) error {
 	fs := flag.NewFlagSet("conflicts", flag.ContinueOnError)
 	baseURL := fs.String("url", defaultURL, "hub base URL")
+	token := fs.String("token", "", "hub bearer token")
 	scopeID := fs.String("scope", "", "filter by scope_id")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -855,11 +990,16 @@ func cmdConflicts(args []string) error {
 	if *scopeID != "" {
 		u += "?scope_id=" + url.QueryEscape(*scopeID)
 	}
-	resp, err := http.Get(u)
+	req, _ := newHTTPReq(http.MethodGet, u, resolveToken(*token), nil)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(raw))
+	}
 	var out struct {
 		Conflicts []protocol.ConflictEntry `json:"conflicts"`
 	}
@@ -871,7 +1011,84 @@ func cmdConflicts(args []string) error {
 		return nil
 	}
 	for _, c := range out.Conflicts {
-		fmt.Printf("[%s] %s (%s): %s\n", c.Kind, c.ConflictID, c.Policy, c.Summary)
+		state := "OPEN"
+		if c.Resolved {
+			state = "RESOLVED"
+		}
+		fmt.Printf("[%s:%s] %s (%s): %s\n", c.Kind, state, c.ConflictID, c.Policy, c.Summary)
+	}
+	return nil
+}
+
+func cmdResolve(args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: macaw resolve <conflict_id> [--by ACTOR] [--note TEXT] [--url URL] [--token TOK]")
+	}
+	cid := args[0]
+	fs := flag.NewFlagSet("resolve", flag.ContinueOnError)
+	baseURL := fs.String("url", defaultURL, "hub base URL")
+	token := fs.String("token", "", "hub bearer token")
+	by := fs.String("by", "owner.local/operator", "actor resolving the conflict")
+	note := fs.String("note", "", "resolution note")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"resolved_by": *by, "note": *note})
+	u := fmt.Sprintf("%s/macaw/v0.1/conflicts/%s/resolve", strings.TrimRight(*baseURL, "/"), url.PathEscape(cid))
+	req, _ := newHTTPReq(http.MethodPost, u, resolveToken(*token), bytes.NewReader(body))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(raw))
+	}
+	fmt.Printf("resolved %s by %s\n", cid, *by)
+	return nil
+}
+
+func cmdGraph(args []string) error {
+	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
+	baseURL := fs.String("url", defaultURL, "hub base URL")
+	token := fs.String("token", "", "hub bearer token")
+	projectID := fs.String("project", "", "filter by project_id")
+	asJSON := fs.Bool("json", false, "output raw Work Graph JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	u := strings.TrimRight(*baseURL, "/") + "/macaw/v0.1/graph"
+	if *projectID != "" {
+		u += "?project_id=" + url.QueryEscape(*projectID)
+	}
+	req, _ := newHTTPReq(http.MethodGet, u, resolveToken(*token), nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(raw))
+	}
+	if *asJSON {
+		fmt.Println(string(raw))
+		return nil
+	}
+	var g workgraph.Graph
+	if err := json.Unmarshal(raw, &g); err != nil {
+		return err
+	}
+	if len(g.Nodes) == 0 {
+		fmt.Println("Work Graph is empty.")
+		return nil
+	}
+	for _, n := range g.Nodes {
+		fmt.Printf("[%s] %s (%s) status=%s\n", n.NodeType, n.NodeID, n.Label, n.Status)
+		for _, e := range n.Edges {
+			fmt.Printf("    --%s--> %s\n", e.EdgeType, e.TargetNodeID)
+		}
 	}
 	return nil
 }

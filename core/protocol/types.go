@@ -307,15 +307,19 @@ type ContextSyncPayload struct {
 
 // ConflictEntry records a detected context or workspace path conflict.
 type ConflictEntry struct {
-	ConflictID string   `json:"conflict_id"`
-	Kind       string   `json:"kind"` // "context_divergence" | "path_overlap"
-	ScopeID    string   `json:"scope_id"`
-	Key        string   `json:"key"`
-	Policy     string   `json:"policy"`
-	Actors     []string `json:"actors"`
-	Refs       []string `json:"refs"`
-	Summary    string   `json:"summary"`
-	DetectedAt string   `json:"detected_at"`
+	ConflictID     string   `json:"conflict_id"`
+	Kind           string   `json:"kind"` // "context_divergence" | "path_overlap"
+	ScopeID        string   `json:"scope_id"`
+	Key            string   `json:"key"`
+	Policy         string   `json:"policy"`
+	Actors         []string `json:"actors"`
+	Refs           []string `json:"refs"`
+	Summary        string   `json:"summary"`
+	DetectedAt     string   `json:"detected_at"`
+	Resolved       bool     `json:"resolved,omitempty"`
+	ResolvedBy     string   `json:"resolved_by,omitempty"`
+	ResolutionNote string   `json:"resolution_note,omitempty"`
+	ResolvedAt     string   `json:"resolved_at,omitempty"`
 }
 
 // AllowedTaskTransitions mirrors specification/tasks.md section 2.1.

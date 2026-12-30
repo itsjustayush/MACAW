@@ -257,3 +257,19 @@ func (s *Store) Conflicts(spaceID string) []protocol.ConflictEntry {
 	}
 	return out
 }
+
+// ResolveConflict marks a context conflict resolved with actor and audit note.
+func (s *Store) ResolveConflict(conflictID, resolvedBy, note string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.conflicts {
+		if s.conflicts[i].ConflictID == conflictID {
+			s.conflicts[i].Resolved = true
+			s.conflicts[i].ResolvedBy = resolvedBy
+			s.conflicts[i].ResolutionNote = note
+			s.conflicts[i].ResolvedAt = s.nowFn().UTC().Format(time.RFC3339)
+			return true
+		}
+	}
+	return false
+}

@@ -127,8 +127,8 @@ PYTHONPATH=sdk/python python3 examples/two_agent_demo.py
 | **M1** | Protocol specification, message schemas, identity, and conformance vectors | **Complete (`v0.1-draft`)** |
 | **M2** | Go core server, handshake, registration, and HTTP/WebSocket messaging | **Complete** |
 | **M3** | Python and Go SDKs, agent discovery, and live two-agent demo | **Complete (`v0.1-alpha`)** |
-| **M4** | Shared Context Spaces, HLC log, `context.sync`, tombstones, and `allowed_paths` overlap detection | **Complete (in-memory core + Git CI kit)** |
-| **M5** | Persistent SQLite storage, capability enforcement, Work Graph projection, and resolution workflows | Planned |
+| **M4** | Shared Context Spaces, HLC log, `context.sync`, tombstones, and `allowed_paths` overlap detection | **Complete (core + Git CI kit)** |
+| **M5** | Persistent WAL storage, real Ed25519 keyfiles, bearer auth, capability enforcement, Work Graph, and conflict resolution | **Complete (pure stdlib)** |
 | **M6** | Federation, distributed deployments, and MCP/Ollama/OpenAI adapters | Planned |
 
 ## License

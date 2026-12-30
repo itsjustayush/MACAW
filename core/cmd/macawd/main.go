@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/itsjustayush/MACAW/core/identity"
 	"github.com/itsjustayush/MACAW/core/protocol"
+	"github.com/itsjustayush/MACAW/core/storage"
 	"github.com/itsjustayush/MACAW/core/transport"
 )
 
@@ -19,8 +21,12 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7700", "listen address")
 	agentID := flag.String("agent-id", "agent.local/hub", "hub logical agent_id")
 	ownerID := flag.String("owner-id", "owner.local/alice", "hub owner_id")
+	dataDir := flag.String("data-dir", "", "optional directory for persistent WAL storage (events.wal.jsonl)")
+	hubToken := flag.String("hub-token", os.Getenv("MACAW_HUB_TOKEN"), "optional bearer token protecting API/WS (or MACAW_HUB_TOKEN env)")
+	enforceCaps := flag.Bool("enforce-caps", false, "enforce signed capability tokens on context.sync and task.*")
 	devTestOwner := flag.Bool("trust-test-owner", false, "trust the TEST-ONLY conformance owner seed (owner.local/alice) for local testing")
 	trustOwnerKey := flag.String("trust-owner-key", "", "optional base64url 32-byte Ed25519 owner public key to trust")
+	trustOwnerFile := flag.String("trust-owner-file", "", "optional path to JSON KeyFile or base64url public key file to trust")
 	flag.Parse()
 
 	ownerKP, err := identity.GenerateKeyPair()
@@ -64,6 +70,14 @@ func main() {
 		trustedOwners[kid] = pub
 		log.Printf("Trusting configured owner key %s", kid)
 	}
+	if *trustOwnerFile != "" {
+		pub, kid, err := identity.LoadPublicKeyFile(*trustOwnerFile)
+		if err != nil {
+			log.Fatalf("invalid --trust-owner-file: %v", err)
+		}
+		trustedOwners[kid] = pub
+		log.Printf("Trusting owner key from file: %s", kid)
+	}
 	if *devTestOwner {
 		seed := sha256.Sum256([]byte("macaw:test-only-seed:v0.1:owner.local/alice"))
 		testOwner, err := identity.KeyPairFromSeed(seed[:])
@@ -74,22 +88,39 @@ func main() {
 		log.Printf("WARNING: trusting TEST-ONLY owner key %s (owner.local/alice)", testOwner.KeyID)
 	}
 
+	var wal storage.Store
+	if *dataDir != "" {
+		w, err := storage.OpenWAL(*dataDir)
+		if err != nil {
+			log.Fatalf("open WAL store: %v", err)
+		}
+		defer w.Close()
+		wal = w
+		log.Printf("Persistent WAL enabled: %s", w.Path())
+	}
+
 	srv := transport.NewServer(transport.Config{
-		AgentID:        *agentID,
-		InstanceID:     "inst_hub001",
-		OwnerID:        *ownerID,
-		OwnerKey:       ownerKP,
-		InstanceKey:    instKP,
-		DelegationCert: deleg,
-		TrustedOwners:  trustedOwners,
-		RequireAuth:    true,
+		AgentID:             *agentID,
+		InstanceID:          "inst_hub001",
+		OwnerID:             *ownerID,
+		OwnerKey:            ownerKP,
+		InstanceKey:         instKP,
+		DelegationCert:      deleg,
+		TrustedOwners:       trustedOwners,
+		RequireAuth:         true,
+		HubToken:            *hubToken,
+		EnforceCapabilities: *enforceCaps,
+		Store:               wal,
 	})
 
-	info, _ := json.Marshal(map[string]string{
-		"listen":      *addr,
-		"agent_id":    *agentID,
-		"hub_key_id":  instKP.KeyID,
-		"owner_key_id": ownerKP.KeyID,
+	info, _ := json.Marshal(map[string]any{
+		"listen":        *addr,
+		"agent_id":      *agentID,
+		"hub_key_id":    instKP.KeyID,
+		"owner_key_id":  ownerKP.KeyID,
+		"persistent":    wal != nil,
+		"bearer_auth":   *hubToken != "",
+		"enforce_caps":  *enforceCaps,
 	})
 	fmt.Printf("MACAW v0.1 core server starting: %s\n", string(info))
 	log.Fatal(http.ListenAndServe(*addr, srv.Handler()))

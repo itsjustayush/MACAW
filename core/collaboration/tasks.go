@@ -136,6 +136,22 @@ func (tr *Tracker) Conflicts(projectID string) []protocol.ConflictEntry {
 	return out
 }
 
+// ResolveConflict marks a path-overlap conflict resolved with actor and audit note.
+func (tr *Tracker) ResolveConflict(conflictID, resolvedBy, note string) bool {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	for i := range tr.conflicts {
+		if tr.conflicts[i].ConflictID == conflictID {
+			tr.conflicts[i].Resolved = true
+			tr.conflicts[i].ResolvedBy = resolvedBy
+			tr.conflicts[i].ResolutionNote = note
+			tr.conflicts[i].ResolvedAt = tr.nowFn().UTC().Format(time.RFC3339)
+			return true
+		}
+	}
+	return false
+}
+
 func (tr *Tracker) findOverlapLocked(candidate protocol.TaskContract) *protocol.ConflictEntry {
 	if len(candidate.AllowedPaths) == 0 {
 		return nil

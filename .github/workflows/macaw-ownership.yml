@@ -48,3 +48,6 @@ jobs:
 
       - name: Run pure-terminal macaw CLI A2A channel tests
         run: python3 tests/test_cli_channels.py
+
+      - name: Run M5 hardened CLI, WAL persistence, graph & resolve tests
+        run: python3 tests/test_cli_m5.py

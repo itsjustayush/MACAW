@@ -17,39 +17,46 @@ import (
 	"github.com/itsjustayush/MACAW/core/messaging"
 	"github.com/itsjustayush/MACAW/core/protocol"
 	"github.com/itsjustayush/MACAW/core/registry"
+	"github.com/itsjustayush/MACAW/core/storage"
 )
 
 // Config configures a MACAW v0.1 reference Server.
 type Config struct {
-	AgentID        string
-	InstanceID     string
-	OwnerID        string
-	OwnerKey       *identity.KeyPair
-	InstanceKey    *identity.KeyPair
-	DelegationCert *protocol.DelegationCert
-	TrustedOwners  map[string]ed25519.PublicKey // owner_key_id -> pubkey
-	MaxFrameBytes  int64
-	RequireAuth    bool
-	NowFn          func() time.Time
+	AgentID             string
+	InstanceID          string
+	OwnerID             string
+	OwnerKey            *identity.KeyPair
+	InstanceKey         *identity.KeyPair
+	DelegationCert      *protocol.DelegationCert
+	TrustedOwners       map[string]ed25519.PublicKey // owner_key_id -> pubkey
+	MaxFrameBytes       int64
+	RequireAuth         bool
+	HubToken            string
+	EnforceCapabilities bool
+	Store               storage.Store
+	NowFn               func() time.Time
 }
 
 // Server implements the MACAW v0.1 HTTP + WebSocket reference runtime.
 type Server struct {
-	cfg      Config
-	registry *registry.Registry
-	dedup    *messaging.Deduplicator
-	ctxStore *contextstore.Store
-	tasks    *collaboration.Tracker
-	channels *channels.Broker
-	nowFn    func() time.Time
+	cfg       Config
+	registry  *registry.Registry
+	dedup     *messaging.Deduplicator
+	ctxStore  *contextstore.Store
+	tasks     *collaboration.Tracker
+	channels  *channels.Broker
+	store     storage.Store
+	replaying bool
+	nowFn     func() time.Time
 
 	mu           sync.RWMutex
 	trustedInsts map[string]ed25519.PublicKey // instance_key_id -> pubkey
+	tokens       map[string]protocol.CapabilityToken
 	inboxes      map[string][]protocol.Envelope
 	wsClients    map[string]*WebSocketConn // agent_id -> active conn
 }
 
-// NewServer creates a new MACAW v0.1 Server.
+// NewServer creates a new MACAW v0.1 Server (replaying any persisted WAL records automatically).
 func NewServer(cfg Config) *Server {
 	if cfg.MaxFrameBytes <= 0 {
 		cfg.MaxFrameBytes = protocol.DefaultMaxFrameBytes
@@ -64,18 +71,22 @@ func NewServer(cfg Config) *Server {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
-	return &Server{
+	s := &Server{
 		cfg:          cfg,
 		registry:     registry.New(),
 		dedup:        messaging.NewDeduplicator(protocol.DefaultDedupWindow),
 		ctxStore:     contextstore.New(),
 		tasks:        collaboration.New(),
 		channels:     channels.New(),
+		store:        cfg.Store,
 		nowFn:        nowFn,
 		trustedInsts: make(map[string]ed25519.PublicKey),
+		tokens:       make(map[string]protocol.CapabilityToken),
 		inboxes:      make(map[string][]protocol.Envelope),
 		wsClients:    make(map[string]*WebSocketConn),
 	}
+	_ = s.replayWAL()
+	return s
 }
 
 // Registry returns the server's underlying Agent Registry.
@@ -108,16 +119,20 @@ func (s *Server) RegisterTrustedInstance(keyID string, pub ed25519.PublicKey) {
 // Handler returns the HTTP mux serving MACAW v0.1 endpoints.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	// /health stays open as a liveness probe.
 	mux.HandleFunc("/macaw/v0.1/health", s.handleHealth)
-	mux.HandleFunc("/macaw/v0.1/agents", s.handleAgents)
-	mux.HandleFunc("/macaw/v0.1/inbox", s.handleInbox)
-	mux.HandleFunc("/macaw/v0.1/context", s.handleContext)
-	mux.HandleFunc("/macaw/v0.1/tasks", s.handleTasks)
-	mux.HandleFunc("/macaw/v0.1/conflicts", s.handleConflicts)
-	mux.HandleFunc("/macaw/v0.1/channels", s.handleChannels)
-	mux.HandleFunc("/macaw/v0.1/channels/", s.handleChannelSubroute)
-	mux.HandleFunc("/macaw/v0.1/messages", s.handleMessages)
-	mux.HandleFunc("/macaw/v0.1/ws", s.handleWS)
+	mux.HandleFunc("/macaw/v0.1/agents", s.withHubAuth(s.handleAgents))
+	mux.HandleFunc("/macaw/v0.1/inbox", s.withHubAuth(s.handleInbox))
+	mux.HandleFunc("/macaw/v0.1/context", s.withHubAuth(s.handleContext))
+	mux.HandleFunc("/macaw/v0.1/tasks", s.withHubAuth(s.handleTasks))
+	mux.HandleFunc("/macaw/v0.1/conflicts", s.withHubAuth(s.handleConflicts))
+	mux.HandleFunc("/macaw/v0.1/conflicts/", s.withHubAuth(s.handleConflictResolve))
+	mux.HandleFunc("/macaw/v0.1/graph", s.withHubAuth(s.handleGraph))
+	mux.HandleFunc("/macaw/v0.1/tokens", s.withHubAuth(s.handleTokens))
+	mux.HandleFunc("/macaw/v0.1/channels", s.withHubAuth(s.handleChannels))
+	mux.HandleFunc("/macaw/v0.1/channels/", s.withHubAuth(s.handleChannelSubroute))
+	mux.HandleFunc("/macaw/v0.1/messages", s.withHubAuth(s.handleMessages))
+	mux.HandleFunc("/macaw/v0.1/ws", s.withHubAuth(s.handleWS))
 	return mux
 }
 
@@ -243,6 +258,9 @@ func (s *Server) handleChannels(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, pe)
 			return
 		}
+		s.persist(storage.EventChannelCreate, persistedChannelCreate{
+			ID: info.ID, Topic: info.Topic, ProjectID: info.ProjectID, CreatedBy: info.CreatedBy,
+		})
 		writeJSON(w, http.StatusCreated, info)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -304,6 +322,7 @@ func (s *Server) handleChannelSubroute(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: err.Error()})
 			return
 		}
+		s.persist(storage.EventChannelJoin, persistedChannelMember{Channel: chID, AgentID: req.AgentID})
 		writeJSON(w, http.StatusOK, info)
 	default:
 		http.NotFound(w, r)
@@ -463,6 +482,9 @@ func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.
 			"original_message": origID,
 		}), nil
 	}
+	s.persist(storage.EventDedupRecord, persistedDedup{
+		Sender: env.Sender, IdempotencyKey: env.IdempotencyKey, PayloadHash: payloadHash, MessageID: env.MessageID,
+	})
 
 	// Dispatch by type.
 	switch env.Type {
@@ -488,6 +510,7 @@ func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.
 					pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: err.Error()}
 					return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 				}
+				s.persist(storage.EventChannelJoin, persistedChannelMember{Channel: p.Channel, AgentID: env.Sender})
 				return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
 					"status":  "ok",
 					"action":  "channel.join",
@@ -500,6 +523,7 @@ func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.
 				_ = json.Unmarshal(rq.Params, &p)
 				if p.Channel != "" {
 					s.channels.Leave(p.Channel, env.Sender)
+					s.persist(storage.EventChannelLeave, persistedChannelMember{Channel: p.Channel, AgentID: env.Sender})
 				}
 				return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
 					"status":  "ok",
@@ -509,6 +533,13 @@ func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.
 			}
 		}
 	case "context.sync":
+		proj := ""
+		if env.ProjectID != nil {
+			proj = *env.ProjectID
+		}
+		if pe := s.checkCapability(&env, "context.write", proj); pe != nil {
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
 		var cp protocol.ContextSyncPayload
 		if err := json.Unmarshal(env.Payload, &cp); err != nil {
 			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid context.sync payload"}
@@ -518,6 +549,7 @@ func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.
 		if pe != nil {
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
+		s.persist(storage.EventContextSync, persistedContextSync{SpaceID: cp.SpaceID, Records: cp.Records})
 		deliveredLive := s.deliverEnvelope(env)
 		return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
 			"status":         "ok",
@@ -534,27 +566,47 @@ func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.
 			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid task.request payload"}
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
+		if pe := s.checkCapability(&env, "task.delegate", tr.Contract.ProjectID); pe != nil {
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
 		if pe := s.tasks.Propose(tr.Contract); pe != nil {
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
+		s.persist(storage.EventTaskRequest, tr.Contract)
 	case "task.update":
 		var tu protocol.TaskUpdatePayload
 		if err := json.Unmarshal(env.Payload, &tu); err != nil || tu.ContractID == "" {
 			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid task.update payload"}
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
+		proj := ""
+		if env.ProjectID != nil {
+			proj = *env.ProjectID
+		}
+		if pe := s.checkCapability(&env, "task.receive", proj); pe != nil {
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
 		if pe := s.tasks.Transition(tu.ContractID, tu.FromState, tu.ToState); pe != nil {
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
+		s.persist(storage.EventTaskUpdate, tu)
 	case "task.complete":
 		var tc protocol.TaskCompletePayload
 		if err := json.Unmarshal(env.Payload, &tc); err != nil || tc.ContractID == "" {
 			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid task.complete payload"}
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
+		proj := ""
+		if env.ProjectID != nil {
+			proj = *env.ProjectID
+		}
+		if pe := s.checkCapability(&env, "task.receive", proj); pe != nil {
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
 		if pe := s.tasks.Complete(tc.ContractID, tc.Status); pe != nil {
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
+		s.persist(storage.EventTaskComplete, persistedTaskComplete{ContractID: tc.ContractID, Status: tc.Status})
 	}
 
 	// Route envelope to live WebSocket subscriber and/or persistent inbox.
@@ -682,6 +734,7 @@ func (s *Server) handleAgentDiscover(env *protocol.Envelope) (protocol.Envelope,
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
 		s.registry.Announce(*dp.AgentCard)
+		s.persist(storage.EventAgentAnnounce, *dp.AgentCard)
 		return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
 			"status":   "ok",
 			"agent_id": dp.AgentCard.AgentID,
@@ -693,6 +746,9 @@ func (s *Server) handleAgentDiscover(env *protocol.Envelope) (protocol.Envelope,
 			target = env.Sender
 		}
 		removed := s.registry.Withdraw(target)
+		if removed {
+			s.persist(storage.EventAgentWithdraw, target)
+		}
 		return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
 			"status":  "ok",
 			"removed": removed,
@@ -717,6 +773,7 @@ func (s *Server) deliverEnvelope(env protocol.Envelope) bool {
 	if strings.HasPrefix(env.Recipient, "team:") {
 		chID := channels.NormalizeID(env.Recipient)
 		_, members := s.channels.Append(chID, env)
+		s.persist(storage.EventChannelMessage, persistedChannelMsg{Channel: chID, Envelope: env})
 		b, err := json.Marshal(env)
 		if err != nil {
 			return false
