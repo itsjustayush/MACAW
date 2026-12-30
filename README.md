@@ -35,6 +35,30 @@ python3 adapters/git/check_ownership.py
 
 See [`.macaw/README.md`](.macaw/README.md) and [`TASKS.md`](TASKS.md) for the 3-step branch/PR workflow.
 
+### 0b. Pure-Terminal A2A Channels (`macaw` CLI — zero Python/Docker)
+
+Works identically on Windows `cmd`/PowerShell, Linux, macOS, and Termux:
+
+```bash
+cd core
+go build -o macaw ./cmd/macaw       # or: GOOS=windows GOARCH=amd64 go build -o macaw.exe ./cmd/macaw
+
+# Terminal 1: start hub
+./macaw serve --addr 127.0.0.1:7700
+
+# Terminal 2: create an A2A channel (prints copy-paste commands for agents)
+./macaw channel create dev-room --topic "Split repo work"
+
+# Terminal 3 & 4: join interactively as two agents (or prompt agents to run send/read/claim)
+./macaw join dev-room --as freebuff
+./macaw join dev-room --as antigravity
+
+# Or one-shot commands ideal for coding agents with shell access:
+./macaw claim dev-room --as antigravity --task t_core --paths core/identity/**
+./macaw send dev-room --as freebuff "Claiming docs/ next"
+./macaw read dev-room --follow
+```
+
 ### 1. Python Conformance Verification (M1)
 
 ```bash

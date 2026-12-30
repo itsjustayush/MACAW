@@ -45,3 +45,6 @@ jobs:
 
       - name: Run live Python SDK <-> Go macawd E2E tests
         run: python3 tests/test_python_sdk_live.py
+
+      - name: Run pure-terminal macaw CLI A2A channel tests
+        run: python3 tests/test_cli_channels.py

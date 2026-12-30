@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/itsjustayush/MACAW/core/channels"
 	"github.com/itsjustayush/MACAW/core/collaboration"
 	contextstore "github.com/itsjustayush/MACAW/core/context"
 	"github.com/itsjustayush/MACAW/core/identity"
@@ -37,6 +40,7 @@ type Server struct {
 	dedup    *messaging.Deduplicator
 	ctxStore *contextstore.Store
 	tasks    *collaboration.Tracker
+	channels *channels.Broker
 	nowFn    func() time.Time
 
 	mu           sync.RWMutex
@@ -66,6 +70,7 @@ func NewServer(cfg Config) *Server {
 		dedup:        messaging.NewDeduplicator(protocol.DefaultDedupWindow),
 		ctxStore:     contextstore.New(),
 		tasks:        collaboration.New(),
+		channels:     channels.New(),
 		nowFn:        nowFn,
 		trustedInsts: make(map[string]ed25519.PublicKey),
 		inboxes:      make(map[string][]protocol.Envelope),
@@ -88,6 +93,11 @@ func (s *Server) Tasks() *collaboration.Tracker {
 	return s.tasks
 }
 
+// Channels returns the server's A2A channel Broker.
+func (s *Server) Channels() *channels.Broker {
+	return s.channels
+}
+
 // RegisterTrustedInstance adds an Instance Ed25519 key explicitly (e.g., pre-shared/test fixtures).
 func (s *Server) RegisterTrustedInstance(keyID string, pub ed25519.PublicKey) {
 	s.mu.Lock()
@@ -104,6 +114,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/macaw/v0.1/context", s.handleContext)
 	mux.HandleFunc("/macaw/v0.1/tasks", s.handleTasks)
 	mux.HandleFunc("/macaw/v0.1/conflicts", s.handleConflicts)
+	mux.HandleFunc("/macaw/v0.1/channels", s.handleChannels)
+	mux.HandleFunc("/macaw/v0.1/channels/", s.handleChannelSubroute)
 	mux.HandleFunc("/macaw/v0.1/messages", s.handleMessages)
 	mux.HandleFunc("/macaw/v0.1/ws", s.handleWS)
 	return mux
@@ -207,6 +219,95 @@ func (s *Server) handleConflicts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"conflicts": all,
 	})
+}
+
+func (s *Server) handleChannels(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"channels": s.channels.List(),
+		})
+	case http.MethodPost:
+		var req struct {
+			ID        string `json:"id"`
+			Topic     string `json:"topic"`
+			ProjectID string `json:"project_id"`
+			CreatedBy string `json:"created_by"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid JSON body"})
+			return
+		}
+		info, pe := s.channels.Create(req.ID, req.Topic, req.ProjectID, req.CreatedBy)
+		if pe != nil {
+			writeJSON(w, http.StatusBadRequest, pe)
+			return
+		}
+		writeJSON(w, http.StatusCreated, info)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) handleChannelSubroute(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/macaw/v0.1/channels/")
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		http.Error(w, "missing channel id", http.StatusBadRequest)
+		return
+	}
+	chID := parts[0]
+	if len(parts) == 1 {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		info, ok := s.channels.Info(chID)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, protocol.ProtocolError{Code: protocol.ErrNotFound, Message: "channel not found: " + chID})
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+		return
+	}
+	switch parts[1] {
+	case "messages":
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		msgs, ok := s.channels.Messages(chID, since, limit)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, protocol.ProtocolError{Code: protocol.ErrNotFound, Message: "channel not found: " + chID})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"channel":  channels.NormalizeID(chID),
+			"messages": msgs,
+		})
+	case "join":
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			AgentID string `json:"agent_id"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil || req.AgentID == "" {
+			writeJSON(w, http.StatusBadRequest, protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "agent_id required"})
+			return
+		}
+		info, err := s.channels.Join(chID, req.AgentID)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	default:
+		http.NotFound(w, r)
+	}
 }
 
 func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
@@ -367,6 +468,46 @@ func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.
 	switch env.Type {
 	case "agent.discover":
 		return s.handleAgentDiscover(&env)
+	case "request":
+		var rq struct {
+			Action string          `json:"action"`
+			Params json.RawMessage `json:"params"`
+		}
+		if err := json.Unmarshal(env.Payload, &rq); err == nil {
+			switch rq.Action {
+			case "channel.join":
+				var p struct {
+					Channel string `json:"channel"`
+				}
+				if err := json.Unmarshal(rq.Params, &p); err != nil || p.Channel == "" {
+					pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "channel param required"}
+					return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+				}
+				info, err := s.channels.Join(p.Channel, env.Sender)
+				if err != nil {
+					pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: err.Error()}
+					return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+				}
+				return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
+					"status":  "ok",
+					"action":  "channel.join",
+					"channel": info,
+				}), nil
+			case "channel.leave":
+				var p struct {
+					Channel string `json:"channel"`
+				}
+				_ = json.Unmarshal(rq.Params, &p)
+				if p.Channel != "" {
+					s.channels.Leave(p.Channel, env.Sender)
+				}
+				return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
+					"status":  "ok",
+					"action":  "channel.leave",
+					"channel": channels.NormalizeID(p.Channel),
+				}), nil
+			}
+		}
 	case "context.sync":
 		var cp protocol.ContextSyncPayload
 		if err := json.Unmarshal(env.Payload, &cp); err != nil {
@@ -572,6 +713,33 @@ func (s *Server) handleAgentDiscover(env *protocol.Envelope) (protocol.Envelope,
 func (s *Server) deliverEnvelope(env protocol.Envelope) bool {
 	if env.Recipient == "" || env.Recipient == s.cfg.AgentID {
 		return false
+	}
+	if strings.HasPrefix(env.Recipient, "team:") {
+		chID := channels.NormalizeID(env.Recipient)
+		_, members := s.channels.Append(chID, env)
+		b, err := json.Marshal(env)
+		if err != nil {
+			return false
+		}
+		deliveredAny := false
+		for _, member := range members {
+			if member == env.Sender {
+				continue
+			}
+			s.mu.Lock()
+			ws := s.wsClients[member]
+			if ws != nil {
+				s.mu.Unlock()
+				if err := ws.WriteText(b); err == nil {
+					deliveredAny = true
+					continue
+				}
+				s.mu.Lock()
+			}
+			s.inboxes[member] = append(s.inboxes[member], env)
+			s.mu.Unlock()
+		}
+		return deliveredAny
 	}
 	s.mu.Lock()
 	ws := s.wsClients[env.Recipient]
