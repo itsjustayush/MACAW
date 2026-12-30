@@ -1,0 +1,41 @@
+{
+  "protocol": "macaw",
+  "version": "0.1",
+  "message_id": "msg_task_003",
+  "idempotency_key": "idem_task_003",
+  "type": "task.complete",
+  "sender": "agent.local/researcher",
+  "sender_instance": "inst_res001",
+  "recipient": "agent.local/developer",
+  "conversation_id": "conv_veyro_001",
+  "correlation_id": "corr_task_001",
+  "project_id": "project_veyro",
+  "timestamp": "2026-12-30T07:45:00Z",
+  "reply_to": "msg_task_001",
+  "hlc": {
+    "wall_ms": 1798616700000,
+    "logical": 0,
+    "node_id": "inst_res001"
+  },
+  "payload": {
+    "contract_id": "task_db_eval_001",
+    "status": "COMPLETED",
+    "summary": "Completed storage comparison; recommend SQLite WAL for standalone mode with PostgreSQL migration adapter.",
+    "deliverables": [
+      {
+        "deliverable_id": "deliv_storage_report",
+        "name": "Embedded Storage Comparison Report",
+        "kind": "document",
+        "path": "docs/research/storage-eval.md",
+        "content_hash": "sha256:59b3e93f7096f85ef3098cc0c24ecbc080e7299356fbae973a9598c53a575e20"
+      }
+    ],
+    "verification_notes": "All completion conditions met.",
+    "prev_event_hash": "sha256:103dd9544fb17353508d86acfb09ef84543305defbfc32c69d59cd17fcd039b7"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "sha256:6501b2263e09743a3ee2ca1ed542d2b75a2cf1fb55a1d86f9d54e04173a01f66",
+    "value": "f1P_t0Fp-ta0ZRZ-rrtZKh_45K-NySaDk-pnLn0vEmRDjnvYF6CJqe8T7jKichu-djQUGOVpgXCF6mHEDTNmAQ"
+  }
+}

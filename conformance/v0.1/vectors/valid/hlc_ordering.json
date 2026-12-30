@@ -1,0 +1,56 @@
+{
+  "cases": [
+    {
+      "a": {
+        "wall_ms": 1000,
+        "logical": 0,
+        "node_id": "inst_a"
+      },
+      "b": {
+        "wall_ms": 1001,
+        "logical": 0,
+        "node_id": "inst_a"
+      },
+      "expected_cmp": -1
+    },
+    {
+      "a": {
+        "wall_ms": 1000,
+        "logical": 2,
+        "node_id": "inst_a"
+      },
+      "b": {
+        "wall_ms": 1000,
+        "logical": 1,
+        "node_id": "inst_z"
+      },
+      "expected_cmp": 1
+    },
+    {
+      "a": {
+        "wall_ms": 1000,
+        "logical": 1,
+        "node_id": "inst_a"
+      },
+      "b": {
+        "wall_ms": 1000,
+        "logical": 1,
+        "node_id": "inst_b"
+      },
+      "expected_cmp": -1
+    },
+    {
+      "a": {
+        "wall_ms": 1000,
+        "logical": 1,
+        "node_id": "inst_a"
+      },
+      "b": {
+        "wall_ms": 1000,
+        "logical": 1,
+        "node_id": "inst_a"
+      },
+      "expected_cmp": 0
+    }
+  ]
+}

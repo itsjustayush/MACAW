@@ -1,0 +1,66 @@
+{
+  "protocol": "macaw",
+  "version": "0.1",
+  "message_id": "msg_hs_002",
+  "idempotency_key": "idem_hs_002",
+  "type": "handshake.accept",
+  "sender": "agent.local/researcher",
+  "sender_instance": "inst_res001",
+  "recipient": "agent.local/developer",
+  "conversation_id": "conv_hs_001",
+  "project_id": null,
+  "timestamp": "2026-12-30T07:00:01Z",
+  "expires_at": "2026-12-30T07:05:00Z",
+  "reply_to": "msg_hs_001",
+  "payload": {
+    "phase": "accept",
+    "selected_version": "0.1",
+    "selected_encoding": "json",
+    "features": [
+      "sig.ed25519",
+      "sync.hlc",
+      "tasks.contracts"
+    ],
+    "nonce": "VSfppYacHFsjz46k39D3CQgMMkf1Nh__3ih1Q63TX-c",
+    "peer_nonce": "USZgfb5eao9WjnfM_sJ_Y6LHZXd45z_xW9RY68gMyBs",
+    "peer_nonce_signature": {
+      "alg": "ed25519",
+      "key_id": "sha256:6501b2263e09743a3ee2ca1ed542d2b75a2cf1fb55a1d86f9d54e04173a01f66",
+      "value": "ehLXRv3cYpbv7wvMNz10bXkfU5OX6e0TcXEZdO0iDjvoHKADt4nEg_aryjIt1ZlDOyUW0yIUEp4u9UYXLUpOBA"
+    },
+    "delegation_cert": {
+      "cert_type": "macaw.delegation",
+      "version": "0.1",
+      "cert_id": "cert_res_001",
+      "owner_id": "owner.local/alice",
+      "owner_key_id": "sha256:20092d0119121386b0b4e62c92c40f0e279822727b87deb6a0e2cbdd1455b630",
+      "agent_id": "agent.local/researcher",
+      "instance_id": "inst_res001",
+      "instance_public_key": "nTXORXJQ5tjjy80giTilSAF3a282WGUlWe2lGcPxr90",
+      "instance_key_id": "sha256:6501b2263e09743a3ee2ca1ed542d2b75a2cf1fb55a1d86f9d54e04173a01f66",
+      "issued_at": "2026-12-01T00:00:00Z",
+      "expires_at": "2027-12-01T00:00:00Z",
+      "allowed_scopes": [
+        "message.send",
+        "message.receive",
+        "context.read",
+        "context.write",
+        "knowledge.publish",
+        "task.receive",
+        "agent.register"
+      ],
+      "supersedes_key_id": null,
+      "signature": {
+        "alg": "ed25519",
+        "key_id": "sha256:20092d0119121386b0b4e62c92c40f0e279822727b87deb6a0e2cbdd1455b630",
+        "value": "wyLkU_OjklR7JPrGhYQ00GZdKuOpmqKGLCNYn5SLzrYlUQdVtgz2QWW3Vj43lSTNAtKKhqEVthn0bNUv8eDIAg"
+      }
+    },
+    "max_frame_bytes": 1048576
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "sha256:6501b2263e09743a3ee2ca1ed542d2b75a2cf1fb55a1d86f9d54e04173a01f66",
+    "value": "VM3VXfNZHj0hBig-FDe21-AKN9iA99Cf8uAWHK4uzSi1-ZtRZaUkAVAcZYoB5MBlN8J1jYMlYCFLGO4N2j5OBQ"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/context-record.schema.json",
+  "title": "MACAW v0.1 Shared Context Record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_id",
+    "space_id",
+    "key",
+    "version",
+    "op",
+    "conflict_policy",
+    "retention",
+    "content_hash",
+    "source_agent",
+    "source_instance",
+    "hlc",
+    "timestamp"
+  ],
+  "properties": {
+    "record_id": { "$ref": "common.schema.json#/$defs/id" },
+    "space_id": { "$ref": "common.schema.json#/$defs/id" },
+    "key": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "version": { "type": "integer", "minimum": 1 },
+    "prev_hashes": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/sha256Hash" }
+    },
+    "op": { "type": "string", "enum": ["put", "patch", "delete"] },
+    "content": {},
+    "content_hash": { "$ref": "common.schema.json#/$defs/sha256Hash" },
+    "conflict_policy": { "$ref": "common.schema.json#/$defs/conflictPolicy" },
+    "merge_strategy": { "type": "string", "enum": ["lww-hlc", "or-set", "json-patch", "git-3way", "manual"] },
+    "retention": { "$ref": "common.schema.json#/$defs/retentionPolicy" },
+    "expires_at": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+    "source_agent": { "$ref": "common.schema.json#/$defs/agentId" },
+    "source_instance": { "$ref": "common.schema.json#/$defs/instanceId" },
+    "hlc": { "$ref": "common.schema.json#/$defs/hlc" },
+    "timestamp": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner_id", "approved_at", "signature"],
+      "properties": {
+        "owner_id": { "$ref": "common.schema.json#/$defs/ownerId" },
+        "approved_at": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+        "note": { "type": "string" },
+        "signature": { "$ref": "common.schema.json#/$defs/signature" }
+      }
+    }
+  }
+}

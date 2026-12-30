@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/payloads/task.request.schema.json",
+  "title": "MACAW v0.1 Task Request Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract"],
+  "properties": {
+    "contract": { "$ref": "../task-contract.schema.json" },
+    "note": { "type": "string" }
+  }
+}

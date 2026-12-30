@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/payloads/context.sync.schema.json",
+  "title": "MACAW v0.1 Context Sync Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["space_id", "sync_mode", "cursor", "records"],
+  "properties": {
+    "space_id": { "$ref": "../common.schema.json#/$defs/id" },
+    "sync_mode": { "type": "string", "enum": ["snapshot", "delta", "event"] },
+    "since_cursor": { "type": ["string", "null"] },
+    "cursor": { "type": "string", "minLength": 1 },
+    "snapshot_hash": { "$ref": "../common.schema.json#/$defs/sha256Hash" },
+    "records": {
+      "type": "array",
+      "items": { "$ref": "../context-record.schema.json" }
+    },
+    "has_more": { "type": "boolean" }
+  }
+}

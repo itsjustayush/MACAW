@@ -1,0 +1,25 @@
+{
+  "node_id": "wg_task_db_eval_001",
+  "node_type": "task",
+  "project_id": "project_veyro",
+  "label": "Compare embedded storage engines",
+  "status": "COMPLETED",
+  "ref_id": "task_db_eval_001",
+  "metadata": {
+    "contract_id": "task_db_eval_001"
+  },
+  "edges": [
+    {
+      "edge_type": "assigned_to",
+      "target_node_id": "wg_agent_researcher"
+    },
+    {
+      "edge_type": "references",
+      "target_node_id": "wg_ctx_veyro_arch"
+    },
+    {
+      "edge_type": "produces",
+      "target_node_id": "wg_deliv_storage_report"
+    }
+  ]
+}

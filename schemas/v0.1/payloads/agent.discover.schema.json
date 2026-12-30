@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/payloads/agent.discover.schema.json",
+  "title": "MACAW v0.1 Agent Discover Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["op"],
+  "properties": {
+    "op": { "type": "string", "enum": ["query", "announce", "withdraw", "results"] },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": { "$ref": "../common.schema.json#/$defs/agentId" },
+        "owner_id": { "$ref": "../common.schema.json#/$defs/ownerId" },
+        "capabilities_all": { "type": "array", "items": { "type": "string" } },
+        "capabilities_any": { "type": "array", "items": { "type": "string" } },
+        "protocol_version": { "$ref": "../common.schema.json#/$defs/version" },
+        "status": { "type": "string", "enum": ["available", "busy", "offline", "maintenance"] },
+        "cursor": { "type": ["string", "null"] },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "agent_card": { "$ref": "../agent-card.schema.json" },
+    "agent_id": { "$ref": "../common.schema.json#/$defs/agentId" },
+    "results": { "type": "array", "items": { "$ref": "../agent-card.schema.json" } },
+    "next_cursor": { "type": ["string", "null"] }
+  }
+}

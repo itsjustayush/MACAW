@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/payloads/event.publish.schema.json",
+  "title": "MACAW v0.1 Event Publish Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["topic", "event_name", "data"],
+  "properties": {
+    "topic": { "type": "string", "minLength": 1 },
+    "event_name": { "type": "string", "minLength": 1 },
+    "severity": { "type": "string", "enum": ["debug", "info", "warn", "error"] },
+    "data": { "type": "object" },
+    "work_graph_refs": { "type": "array", "items": { "$ref": "../common.schema.json#/$defs/id" } }
+  }
+}

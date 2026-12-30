@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/capability-token.schema.json",
+  "title": "MACAW v0.1 Scoped Capability Token",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "token_type",
+    "version",
+    "token_id",
+    "issuer_agent",
+    "issuer_key_id",
+    "subject_agent",
+    "project_id",
+    "permissions",
+    "resources",
+    "issued_at",
+    "expires_at",
+    "delegatable",
+    "signature"
+  ],
+  "properties": {
+    "token_type": { "const": "macaw.capability" },
+    "version": { "const": "0.1" },
+    "token_id": { "$ref": "common.schema.json#/$defs/id" },
+    "issuer_agent": { "$ref": "common.schema.json#/$defs/agentId" },
+    "issuer_key_id": { "$ref": "common.schema.json#/$defs/keyId" },
+    "subject_agent": { "$ref": "common.schema.json#/$defs/agentId" },
+    "project_id": { "$ref": "common.schema.json#/$defs/id" },
+    "permissions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "resources": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "issued_at": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+    "expires_at": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+    "parent_token_id": { "type": ["string", "null"] },
+    "delegatable": { "type": "boolean" },
+    "signature": { "$ref": "common.schema.json#/$defs/signature" }
+  }
+}

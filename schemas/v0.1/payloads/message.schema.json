@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/payloads/message.schema.json",
+  "title": "MACAW v0.1 Message Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["content"],
+  "properties": {
+    "content": { "type": "string" },
+    "content_type": { "type": "string", "enum": ["text/plain", "text/markdown", "application/json"] },
+    "data": { "type": "object" },
+    "context_refs": { "type": "array", "items": { "$ref": "../common.schema.json#/$defs/id" } },
+    "attachments": { "type": "array", "items": { "$ref": "../common.schema.json#/$defs/deliverable" } }
+  }
+}

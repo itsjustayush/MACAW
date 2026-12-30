@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/delegation-cert.schema.json",
+  "title": "MACAW v0.1 Instance Delegation Certificate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "cert_type",
+    "version",
+    "cert_id",
+    "owner_id",
+    "owner_key_id",
+    "agent_id",
+    "instance_id",
+    "instance_public_key",
+    "instance_key_id",
+    "issued_at",
+    "expires_at",
+    "allowed_scopes",
+    "signature"
+  ],
+  "properties": {
+    "cert_type": { "const": "macaw.delegation" },
+    "version": { "const": "0.1" },
+    "cert_id": { "$ref": "common.schema.json#/$defs/id" },
+    "owner_id": { "$ref": "common.schema.json#/$defs/ownerId" },
+    "owner_key_id": { "$ref": "common.schema.json#/$defs/keyId" },
+    "agent_id": { "$ref": "common.schema.json#/$defs/agentId" },
+    "instance_id": { "$ref": "common.schema.json#/$defs/instanceId" },
+    "instance_public_key": { "$ref": "common.schema.json#/$defs/base64urlKey" },
+    "instance_key_id": { "$ref": "common.schema.json#/$defs/keyId" },
+    "issued_at": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+    "expires_at": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+    "allowed_scopes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "supersedes_key_id": {
+      "oneOf": [
+        { "$ref": "common.schema.json#/$defs/keyId" },
+        { "type": "null" }
+      ]
+    },
+    "signature": { "$ref": "common.schema.json#/$defs/signature" }
+  }
+}

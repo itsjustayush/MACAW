@@ -1,0 +1,26 @@
+{
+  "expected_error": "IDENTITY_INVALID",
+  "reference_time": "2026-12-30T07:00:00Z",
+  "document": {
+    "cert_type": "macaw.delegation",
+    "version": "0.1",
+    "cert_id": "cert_expired_001",
+    "owner_id": "owner.local/alice",
+    "owner_key_id": "sha256:20092d0119121386b0b4e62c92c40f0e279822727b87deb6a0e2cbdd1455b630",
+    "agent_id": "agent.local/developer",
+    "instance_id": "inst_dev001",
+    "instance_public_key": "i2rWFl4dFhmuEsEo-gjpsjAqAp8xz0OvU86ZSU-NGOA",
+    "instance_key_id": "sha256:2ae6f2fe15214d2b6bb8f0ce3a618c7de1529df40c28f15c55c208da616a3b78",
+    "issued_at": "2025-01-01T00:00:00Z",
+    "expires_at": "2025-12-31T00:00:00Z",
+    "allowed_scopes": [
+      "message.send"
+    ],
+    "supersedes_key_id": null,
+    "signature": {
+      "alg": "ed25519",
+      "key_id": "sha256:20092d0119121386b0b4e62c92c40f0e279822727b87deb6a0e2cbdd1455b630",
+      "value": "18RmSSNJcycBInNPcC17lrVTC0tqyWxsnQWBOH9UIdN5NSI9zhqVU4vCRU3stQO6CRY57geeXH2FviEZN3C0AQ"
+    }
+  }
+}

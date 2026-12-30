@@ -1,0 +1,29 @@
+{
+  "protocol": "macaw",
+  "version": "0.1",
+  "message_id": "msg_disc_001",
+  "idempotency_key": "idem_disc_001",
+  "type": "agent.discover",
+  "sender": "agent.local/developer",
+  "sender_instance": "inst_dev001",
+  "recipient": "topic:registry",
+  "conversation_id": "conv_disc_001",
+  "timestamp": "2026-12-30T07:05:00Z",
+  "reply_to": null,
+  "payload": {
+    "op": "query",
+    "query": {
+      "capabilities_all": [
+        "document_analysis"
+      ],
+      "protocol_version": "0.1",
+      "status": "available",
+      "limit": 20
+    }
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "sha256:2ae6f2fe15214d2b6bb8f0ce3a618c7de1529df40c28f15c55c208da616a3b78",
+    "value": "SPGnGDJ5ChFepGElpSSWuvENC9e8ldHYmJ7PiYMfcLg4H_OA-cDB_S-8wzkw8cJYEaeks5WEwZSOLD-7lM_lBw"
+  }
+}

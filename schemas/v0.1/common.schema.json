@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/common.schema.json",
+  "title": "MACAW v0.1 Common Definitions",
+  "$defs": {
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+    },
+    "ownerId": {
+      "type": "string",
+      "pattern": "^owner\\.[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$"
+    },
+    "agentId": {
+      "type": "string",
+      "pattern": "^agent\\.[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$"
+    },
+    "recipientId": {
+      "type": "string",
+      "pattern": "^(agent\\.[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*|team:[a-z0-9][a-z0-9._-]*|topic:[a-z0-9][a-z0-9._/-]*|\\*)$"
+    },
+    "instanceId": {
+      "type": "string",
+      "pattern": "^inst_[A-Za-z0-9_-]{4,64}$"
+    },
+    "keyId": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "sha256Hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "base64urlKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "base64urlSig": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{86}$"
+    },
+    "timestampUtc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "hlc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wall_ms", "logical", "node_id"],
+      "properties": {
+        "wall_ms": { "type": "integer", "minimum": 0 },
+        "logical": { "type": "integer", "minimum": 0 },
+        "node_id": { "$ref": "#/$defs/id" }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "key_id", "value"],
+      "properties": {
+        "alg": { "const": "ed25519" },
+        "key_id": { "$ref": "#/$defs/keyId" },
+        "value": { "$ref": "#/$defs/base64urlSig" }
+      }
+    },
+    "errorCode": {
+      "type": "string",
+      "enum": [
+        "SCHEMA_INVALID",
+        "UNSUPPORTED_VERSION",
+        "UNSUPPORTED_ENCODING",
+        "SIGNATURE_INVALID",
+        "IDENTITY_INVALID",
+        "REPLAY_DETECTED",
+        "PERMISSION_DENIED",
+        "POLICY_DENIED",
+        "NOT_FOUND",
+        "INVALID_TRANSITION",
+        "CONFLICT_DETECTED",
+        "RATE_LIMITED",
+        "TRANSPORT_UNAVAILABLE",
+        "INTERNAL_ERROR"
+      ]
+    },
+    "taskState": {
+      "type": "string",
+      "enum": [
+        "PROPOSED",
+        "REVIEWED",
+        "ACCEPTED",
+        "IN_PROGRESS",
+        "BLOCKED",
+        "COMPLETED",
+        "INTEGRATED",
+        "REJECTED",
+        "CANCELLED"
+      ]
+    },
+    "conflictPolicy": {
+      "type": "string",
+      "enum": ["automatic", "agent_mediated", "human_mediated"]
+    },
+    "retentionPolicy": {
+      "type": "string",
+      "enum": ["ephemeral", "project", "pinned"]
+    },
+    "deliverable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deliverable_id", "name", "kind"],
+      "properties": {
+        "deliverable_id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["file", "commit", "document", "dataset", "report", "artifact", "other"] },
+        "path": { "type": "string" },
+        "content_hash": { "$ref": "#/$defs/sha256Hash" },
+        "uri": { "type": "string" }
+      }
+    },
+    "workspaceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspace_id"],
+      "properties": {
+        "workspace_id": { "$ref": "#/$defs/id" },
+        "vcs_type": { "type": "string", "enum": ["none", "git"] },
+        "repo": { "type": "string" },
+        "branch": { "type": "string" },
+        "worktree": { "type": "string" },
+        "base_commit": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" }
+      }
+    }
+  }
+}

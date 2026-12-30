@@ -1,0 +1,28 @@
+{
+  "token_type": "macaw.capability",
+  "version": "0.1",
+  "token_id": "cap_root_001",
+  "issuer_agent": "agent.local/developer",
+  "issuer_key_id": "sha256:2ae6f2fe15214d2b6bb8f0ce3a618c7de1529df40c28f15c55c208da616a3b78",
+  "subject_agent": "agent.local/researcher",
+  "project_id": "project_veyro",
+  "permissions": [
+    "context.read",
+    "message.send",
+    "task.receive",
+    "knowledge.publish"
+  ],
+  "resources": [
+    "context:project_veyro/*",
+    "task:project_veyro/*"
+  ],
+  "issued_at": "2026-12-30T00:00:00Z",
+  "expires_at": "2027-01-30T00:00:00Z",
+  "parent_token_id": null,
+  "delegatable": true,
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "sha256:2ae6f2fe15214d2b6bb8f0ce3a618c7de1529df40c28f15c55c208da616a3b78",
+    "value": "_t3cQ8GA0QbhAfa03VXdnmNpeo3DO9tnp-NAD805M7DlEiFtGwjt_ozJa2SA-fWmFkfr-buX6kNpH1tXe3Y8BQ"
+  }
+}

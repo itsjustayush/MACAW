@@ -1,0 +1,33 @@
+{
+  "protocol": "macaw",
+  "version": "0.1",
+  "message_id": "msg_task_002",
+  "idempotency_key": "idem_task_002",
+  "type": "task.update",
+  "sender": "agent.local/researcher",
+  "sender_instance": "inst_res001",
+  "recipient": "agent.local/developer",
+  "conversation_id": "conv_veyro_001",
+  "correlation_id": "corr_task_001",
+  "project_id": "project_veyro",
+  "timestamp": "2026-12-30T07:12:00Z",
+  "reply_to": "msg_task_001",
+  "hlc": {
+    "wall_ms": 1798614720000,
+    "logical": 0,
+    "node_id": "inst_res001"
+  },
+  "payload": {
+    "contract_id": "task_db_eval_001",
+    "from_state": "PROPOSED",
+    "to_state": "ACCEPTED",
+    "progress_pct": 0,
+    "summary": "Contract reviewed and accepted. Starting evaluation.",
+    "prev_event_hash": "sha256:9c8d175baeccbbebc3c94df7cd31ae6b835a866651935e01e08fa3ac1d2f95c9"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "sha256:6501b2263e09743a3ee2ca1ed542d2b75a2cf1fb55a1d86f9d54e04173a01f66",
+    "value": "1irVSqNf74j7JkCCEDH-DyDUSny4rPMvxTrzs08W826ZEvM9PNvZLYd3j8pN83e3xE8B240bP3cXTgWn0C0GDg"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/payloads/task.complete.schema.json",
+  "title": "MACAW v0.1 Task Complete Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract_id", "status", "summary", "deliverables"],
+  "properties": {
+    "contract_id": { "$ref": "../common.schema.json#/$defs/id" },
+    "status": { "type": "string", "enum": ["COMPLETED", "INTEGRATED"] },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 4000 },
+    "deliverables": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "../common.schema.json#/$defs/deliverable" }
+    },
+    "verification_notes": { "type": "string" },
+    "workspace_ref": { "$ref": "../common.schema.json#/$defs/workspaceRef" },
+    "prev_event_hash": { "$ref": "../common.schema.json#/$defs/sha256Hash" }
+  }
+}

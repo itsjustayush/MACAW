@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/task-contract.schema.json",
+  "title": "MACAW v0.1 Task Contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_id",
+    "project_id",
+    "objective",
+    "requester_agent",
+    "assigned_agent",
+    "requirements",
+    "completion_conditions",
+    "deliverables"
+  ],
+  "properties": {
+    "contract_id": { "$ref": "common.schema.json#/$defs/id" },
+    "project_id": { "$ref": "common.schema.json#/$defs/id" },
+    "objective": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "requester_agent": { "$ref": "common.schema.json#/$defs/agentId" },
+    "assigned_agent": { "$ref": "common.schema.json#/$defs/agentId" },
+    "requirements": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "constraints": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "context_refs": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/id" }
+    },
+    "workspace_ref": { "$ref": "common.schema.json#/$defs/workspaceRef" },
+    "allowed_paths": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "allowed_resources": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/id" }
+    },
+    "deliverables": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "common.schema.json#/$defs/deliverable" }
+    },
+    "completion_conditions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "deadline": { "$ref": "common.schema.json#/$defs/timestampUtc" }
+  }
+}

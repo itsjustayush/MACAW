@@ -1,0 +1,17 @@
+{
+  "input": {
+    "z": 1,
+    "a": {
+      "c": true,
+      "b": null
+    },
+    "m": [
+      3,
+      2,
+      1
+    ],
+    "label": "MACAW-α"
+  },
+  "canonical_utf8": "{\"a\":{\"b\":null,\"c\":true},\"label\":\"MACAW-α\",\"m\":[3,2,1],\"z\":1}",
+  "sha256": "sha256:b3ca46f106b3e6bbdae32be59b87620c6a374dc17dd08d7fddea1c7a09122d01"
+}

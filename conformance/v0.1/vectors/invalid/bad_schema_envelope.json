@@ -1,0 +1,9 @@
+{
+  "expected_error": "SCHEMA_INVALID",
+  "document": {
+    "protocol": "macaw",
+    "version": "9.9",
+    "type": "message",
+    "payload": {}
+  }
+}

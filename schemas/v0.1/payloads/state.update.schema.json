@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/payloads/state.update.schema.json",
+  "title": "MACAW v0.1 State Update Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scope", "key", "version", "op", "conflict_policy"],
+  "properties": {
+    "scope": { "type": "string", "minLength": 1 },
+    "key": { "type": "string", "minLength": 1 },
+    "version": { "type": "integer", "minimum": 1 },
+    "prev_hashes": { "type": "array", "items": { "$ref": "../common.schema.json#/$defs/sha256Hash" } },
+    "op": { "type": "string", "enum": ["set", "patch", "delete"] },
+    "value": {},
+    "conflict_policy": { "$ref": "../common.schema.json#/$defs/conflictPolicy" },
+    "workspace_ref": { "$ref": "../common.schema.json#/$defs/workspaceRef" }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/agent-card.schema.json",
+  "title": "MACAW v0.1 Agent Card",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "card_type",
+    "version",
+    "agent_id",
+    "owner_id",
+    "display_name",
+    "capabilities",
+    "protocol_versions",
+    "transports",
+    "status",
+    "visibility",
+    "ttl_seconds",
+    "updated_at",
+    "signature"
+  ],
+  "properties": {
+    "card_type": { "const": "macaw.agent-card" },
+    "version": { "const": "0.1" },
+    "agent_id": { "$ref": "common.schema.json#/$defs/agentId" },
+    "owner_id": { "$ref": "common.schema.json#/$defs/ownerId" },
+    "did_key": { "type": "string" },
+    "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 1000 },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "protocol_versions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "common.schema.json#/$defs/version" }
+    },
+    "transports": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "enum": ["http", "websocket", "sse", "queue", "ipc"] }
+    },
+    "endpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["transport", "uri"],
+        "properties": {
+          "transport": { "type": "string", "enum": ["http", "websocket", "sse", "queue", "ipc"] },
+          "uri": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "status": { "type": "string", "enum": ["available", "busy", "offline", "maintenance"] },
+    "visibility": { "type": "string", "enum": ["private", "org", "federated"] },
+    "ttl_seconds": { "type": "integer", "minimum": 5, "maximum": 86400 },
+    "updated_at": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+    "signature": { "$ref": "common.schema.json#/$defs/signature" }
+  }
+}

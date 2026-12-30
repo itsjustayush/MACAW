@@ -1,0 +1,29 @@
+{
+  "expected_error": "PERMISSION_DENIED",
+  "parent_token": "cap_root_001",
+  "document": {
+    "token_type": "macaw.capability",
+    "version": "0.1",
+    "token_id": "cap_bad_001",
+    "issuer_agent": "agent.local/researcher",
+    "issuer_key_id": "sha256:6501b2263e09743a3ee2ca1ed542d2b75a2cf1fb55a1d86f9d54e04173a01f66",
+    "subject_agent": "agent.local/developer",
+    "project_id": "project_veyro",
+    "permissions": [
+      "context.read",
+      "project.admin"
+    ],
+    "resources": [
+      "context:project_veyro/*"
+    ],
+    "issued_at": "2026-12-30T01:00:00Z",
+    "expires_at": "2027-01-10T00:00:00Z",
+    "parent_token_id": "cap_root_001",
+    "delegatable": false,
+    "signature": {
+      "alg": "ed25519",
+      "key_id": "sha256:6501b2263e09743a3ee2ca1ed542d2b75a2cf1fb55a1d86f9d54e04173a01f66",
+      "value": "lwN8VsAm479MYQsdmslywfvoIbZyc-rXyV2PCrclIAG2R97quuhCKO5aehdb3pGRRxETWo4PPWAJmfRZVlbnDw"
+    }
+  }
+}

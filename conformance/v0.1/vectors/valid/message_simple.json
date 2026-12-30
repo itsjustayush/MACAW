@@ -1,0 +1,26 @@
+{
+  "protocol": "macaw",
+  "version": "0.1",
+  "message_id": "msg_chat_001",
+  "idempotency_key": "idem_chat_001",
+  "type": "message",
+  "sender": "agent.local/researcher",
+  "sender_instance": "inst_res001",
+  "recipient": "agent.local/developer",
+  "conversation_id": "conv_veyro_001",
+  "project_id": "project_veyro",
+  "timestamp": "2026-12-30T07:47:00Z",
+  "reply_to": "msg_task_001",
+  "payload": {
+    "content": "Storage evaluation completed and synced to ctx_veyro_arch.",
+    "content_type": "text/markdown",
+    "context_refs": [
+      "ctx_veyro_arch"
+    ]
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "sha256:6501b2263e09743a3ee2ca1ed542d2b75a2cf1fb55a1d86f9d54e04173a01f66",
+    "value": "jUinVCCNkEWaglMF7MSgapyj8prfWDKibXGgm71ZMPOydm410Jfpnm8F0m1D27esrxmVnZvP9Rl8FXhoqGX2Dg"
+  }
+}

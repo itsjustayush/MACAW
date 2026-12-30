@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/envelope.schema.json",
+  "title": "MACAW v0.1 Message Envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol",
+    "version",
+    "message_id",
+    "idempotency_key",
+    "type",
+    "sender",
+    "sender_instance",
+    "recipient",
+    "conversation_id",
+    "timestamp",
+    "payload"
+  ],
+  "properties": {
+    "protocol": { "const": "macaw" },
+    "version": { "const": "0.1" },
+    "message_id": { "$ref": "common.schema.json#/$defs/id" },
+    "idempotency_key": { "$ref": "common.schema.json#/$defs/id" },
+    "type": {
+      "type": "string",
+      "pattern": "^(handshake\\.(hello|accept|reject)|message|request|response|error|task\\.(request|update|complete)|context\\.sync|state\\.update|event\\.publish|agent\\.discover|x\\.[a-z0-9-]+(\\.[a-z0-9-]+)+)$"
+    },
+    "sender": { "$ref": "common.schema.json#/$defs/agentId" },
+    "sender_instance": { "$ref": "common.schema.json#/$defs/instanceId" },
+    "recipient": { "$ref": "common.schema.json#/$defs/recipientId" },
+    "conversation_id": { "$ref": "common.schema.json#/$defs/id" },
+    "correlation_id": { "type": ["string", "null"] },
+    "project_id": { "type": ["string", "null"] },
+    "timestamp": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+    "expires_at": { "$ref": "common.schema.json#/$defs/timestampUtc" },
+    "reply_to": { "type": ["string", "null"] },
+    "hlc": { "$ref": "common.schema.json#/$defs/hlc" },
+    "payload": { "type": "object" },
+    "capability_token_ref": { "type": ["string", "null"] },
+    "delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "qos": { "type": "string", "enum": ["at_least_once", "best_effort"] },
+        "attempt": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "extensions": { "type": "object" },
+    "signature": { "$ref": "common.schema.json#/$defs/signature" }
+  }
+}

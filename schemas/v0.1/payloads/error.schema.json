@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/payloads/error.schema.json",
+  "title": "MACAW v0.1 Error Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["code", "message", "retryable"],
+  "properties": {
+    "code": { "$ref": "../common.schema.json#/$defs/errorCode" },
+    "message": { "type": "string" },
+    "retryable": { "type": "boolean" },
+    "retry_after_ms": { "type": "integer", "minimum": 0 },
+    "failed_message_id": { "$ref": "../common.schema.json#/$defs/id" },
+    "details": { "type": "object" }
+  }
+}

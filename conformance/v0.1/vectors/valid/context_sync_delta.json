@@ -1,0 +1,57 @@
+{
+  "protocol": "macaw",
+  "version": "0.1",
+  "message_id": "msg_ctx_001",
+  "idempotency_key": "idem_ctx_001",
+  "type": "context.sync",
+  "sender": "agent.local/researcher",
+  "sender_instance": "inst_res001",
+  "recipient": "team:veyro_core",
+  "conversation_id": "conv_veyro_001",
+  "project_id": "project_veyro",
+  "timestamp": "2026-12-30T07:46:00Z",
+  "reply_to": null,
+  "hlc": {
+    "wall_ms": 1798616760000,
+    "logical": 0,
+    "node_id": "inst_res001"
+  },
+  "payload": {
+    "space_id": "ctx_veyro_arch",
+    "sync_mode": "delta",
+    "since_cursor": "cur_000001",
+    "cursor": "cur_000002",
+    "has_more": false,
+    "records": [
+      {
+        "record_id": "rec_db_001",
+        "space_id": "ctx_veyro_arch",
+        "key": "arch/storage-engine",
+        "version": 1,
+        "prev_hashes": [],
+        "op": "put",
+        "content": {
+          "decision": "SQLite WAL default for standalone",
+          "fallback": "PostgreSQL"
+        },
+        "content_hash": "sha256:da89c57c776ebc98a8a10317ebeaa4aff3bfbd77d8cf2c120a9bdbf58cff2288",
+        "conflict_policy": "human_mediated",
+        "merge_strategy": "manual",
+        "retention": "project",
+        "source_agent": "agent.local/researcher",
+        "source_instance": "inst_res001",
+        "hlc": {
+          "wall_ms": 1798616760000,
+          "logical": 0,
+          "node_id": "inst_res001"
+        },
+        "timestamp": "2026-12-30T07:46:00Z"
+      }
+    ]
+  },
+  "signature": {
+    "alg": "ed25519",
+    "key_id": "sha256:6501b2263e09743a3ee2ca1ed542d2b75a2cf1fb55a1d86f9d54e04173a01f66",
+    "value": "-fDFOeYn3PobLGS_5tW-uIaIvCuKu0MDz7hrr_gfytgkL0IwzBrEaH3a_0BKeDj1JsDGr5Fy-C3avuU4iqHuBA"
+  }
+}

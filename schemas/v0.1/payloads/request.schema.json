@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/payloads/request.schema.json",
+  "title": "MACAW v0.1 Request Payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action"],
+  "properties": {
+    "action": { "type": "string", "minLength": 1 },
+    "params": { "type": "object" },
+    "context_refs": { "type": "array", "items": { "$ref": "../common.schema.json#/$defs/id" } },
+    "timeout_ms": { "type": "integer", "minimum": 1 }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macaw.nychie.dev/schemas/v0.1/work-graph-node.schema.json",
+  "title": "MACAW v0.1 Work Graph Node & Edges",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["node_id", "node_type", "project_id", "label", "edges"],
+  "properties": {
+    "node_id": { "$ref": "common.schema.json#/$defs/id" },
+    "node_type": {
+      "type": "string",
+      "enum": ["project", "agent", "task", "resource", "decision", "deliverable", "event", "conflict"]
+    },
+    "project_id": { "$ref": "common.schema.json#/$defs/id" },
+    "label": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "status": { "type": "string" },
+    "ref_id": { "type": "string" },
+    "metadata": { "type": "object" },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["edge_type", "target_node_id"],
+        "properties": {
+          "edge_type": {
+            "type": "string",
+            "enum": [
+              "owns",
+              "assigned_to",
+              "depends_on",
+              "blocks",
+              "references",
+              "produces",
+              "supersedes",
+              "conflicts_with",
+              "triggered_by"
+            ]
+          },
+          "target_node_id": { "$ref": "common.schema.json#/$defs/id" },
+          "metadata": { "type": "object" }
+        }
+      }
+    }
+  }
+}
