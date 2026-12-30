@@ -13,26 +13,42 @@ MACAW is an open, language-agnostic communication and collaboration architecture
 | [`specification/`](specification/) | **M1 Active (`v0.1-draft`)** | Normative protocol specifications and ADR decision matrix |
 | [`schemas/v0.1/`](schemas/v0.1/) | **M1 Active (`v0.1-draft`)** | JSON Schema (Draft 2020-12) definitions for envelopes, payloads, identity, capabilities, tasks, context, and Work Graph |
 | [`conformance/v0.1/`](conformance/v0.1/) | **M1 Active** | Deterministic, Ed25519-signed conformance test vectors (valid & invalid) |
-| [`tests/`](tests/) | **M1 Active** | Vector generator (`generate_vectors.py`) and zero-dependency verifier (`verify_conformance.py`) |
+| [`tests/`](tests/) | **M1 Active** | Vector generator (`generate_vectors.py`) and Python verifier (`verify_conformance.py`) |
+| [`core/`](core/) | **M2 Active (Go 1.24)** | Zero-dependency Go reference server (handshake, registry, HTTP + WebSocket) + Go conformance suite |
 | [`examples/`](examples/) | **M1 Active** | End-to-end sample transcripts illustrating multi-agent workflows |
 | [`docs/`](docs/) | **M1 Active** | Consolidated architecture overview and reference inspirations |
-| [`core/`](core/) | Planned (M2) | Go reference runtime |
 | [`sdk/`](sdk/) | Planned (M3) | Python-first SDK, followed by Go, TypeScript, and Rust |
 | [`adapters/`](adapters/) | Planned (M6) | Optional adapters for MCP, Ollama, OpenAI, Git, and custom runtimes |
 | [`studio/`](studio/) | Planned (Post-M5) | Optional control-plane UI and session inspector |
 
-## Quick Start (M1 Conformance)
+## Quick Start
 
-Verify all schemas, RFC 8785-style canonicalization rules, Ed25519 signatures, delegation chains, capability checks, task lifecycle transitions, and negative test cases:
+### 1. Python Conformance Verification (M1)
 
 ```bash
 python3 tests/verify_conformance.py
 ```
 
-Regenerate the deterministic `v0.1` conformance vectors (requires `cryptography`):
+Regenerate deterministic `v0.1` conformance vectors (requires `cryptography`):
 
 ```bash
 python3 tests/generate_vectors.py
+```
+
+### 2. Go Core Server & Conformance Tests (M2)
+
+Requires Go 1.24+ (zero external module dependencies):
+
+```bash
+cd core
+go test -v ./...
+go run ./cmd/macawd --addr 127.0.0.1:7700 --trust-test-owner
+```
+
+Check health in another terminal:
+
+```bash
+curl http://127.0.0.1:7700/macaw/v0.1/health
 ```
 
 ## Specification Index
@@ -44,19 +60,19 @@ python3 tests/generate_vectors.py
 5. [`specification/synchronization.md`](specification/synchronization.md) — Shared Context Spaces, HLC causal ordering, sync modes, and 3-tier conflict resolution
 6. [`specification/tasks.md`](specification/tasks.md) — Event-sourced Task Contracts, lifecycle state machine, workspace ownership, and Work Graph
 7. [`specification/federation.md`](specification/federation.md) — Agent Registry, discovery scopes, standalone/hub/federated topology, and cross-network trust
-8. [`specification/adr/0001-open-decisions-matrix.md`](specification/adr/0001-open-decisions-matrix.md) — Explicit `v0.1-draft` resolutions for all 16 open decisions
+8. [`specification/adr/0001-open-decisions-matrix.md`](specification/adr/0001-open-decisions-matrix.md) — `v0.1-draft` resolutions for all 16 open decisions
 
 ## Roadmap
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| **M1** | Protocol specification, message schemas, identity, and conformance vectors | **Drafted (`v0.1-draft`)** |
-| **M2** | Go core server, registration, and HTTP/WebSocket messaging | Planned |
+| **M1** | Protocol specification, message schemas, identity, and conformance vectors | **Complete (`v0.1-draft`)** |
+| **M2** | Go core server, handshake, registration, and HTTP/WebSocket messaging | **Complete (minimal reference server)** |
 | **M3** | Python and Go SDKs, agent discovery | Planned |
 | **M4** | Shared Context Spaces, HLC event log, and synchronization | Planned |
 | **M5** | Task contracts, capability enforcement, and conflict resolution | Planned |
 | **M6** | Federation, distributed deployments, and MCP/Git/LLM adapters | Planned |
 
-## Licensing
+## License
 
-Project licensing and governance remain **Proposed** (see `DEC-15` in [`specification/adr/0001-open-decisions-matrix.md`](specification/adr/0001-open-decisions-matrix.md)). Apache-2.0 is recommended for protocol code/SDKs and CC-BY-4.0 (or Apache-2.0) for specification text, pending formal sign-off by Nychie Eco.
+Licensed under the **Apache License, Version 2.0** — see [`LICENSE`](LICENSE) and `DEC-15` in [`specification/adr/0001-open-decisions-matrix.md`](specification/adr/0001-open-decisions-matrix.md).

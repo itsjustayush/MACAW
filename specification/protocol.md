@@ -58,7 +58,7 @@ The initiator sends:
 
 ### 4.2 `handshake.accept` / `handshake.reject`
 
-The responder selects the **highest mutually supported** `MAJOR.MINOR` version and encoding, echoes the initiator's `nonce` inside `peer_nonce`, signs `peer_nonce`, includes its own fresh `nonce` and `delegation_cert`, and returns `handshake.accept`.
+The responder selects the **highest mutually supported** `MAJOR.MINOR` version and encoding, echoes the initiator's `nonce` inside `peer_nonce`, signs `macaw:handshake-nonce:v0.1\n<peer_nonce>` with its Instance Ed25519 key inside `peer_nonce_signature`, includes its own fresh `nonce` and `delegation_cert`, and returns `handshake.accept`.
 
 If no compatible version, encoding, or trust policy matches, the responder **MUST** return `handshake.reject` with a structured error code (`UNSUPPORTED_VERSION`, `UNSUPPORTED_ENCODING`, `AUTH_FAILED`, `POLICY_DENIED`).
 

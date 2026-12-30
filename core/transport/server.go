@@ -1,0 +1,558 @@
+package transport
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/itsjustayush/MACAW/core/identity"
+	"github.com/itsjustayush/MACAW/core/messaging"
+	"github.com/itsjustayush/MACAW/core/protocol"
+	"github.com/itsjustayush/MACAW/core/registry"
+)
+
+// Config configures a MACAW v0.1 reference Server.
+type Config struct {
+	AgentID        string
+	InstanceID     string
+	OwnerID        string
+	OwnerKey       *identity.KeyPair
+	InstanceKey    *identity.KeyPair
+	DelegationCert *protocol.DelegationCert
+	TrustedOwners  map[string]ed25519.PublicKey // owner_key_id -> pubkey
+	MaxFrameBytes  int64
+	RequireAuth    bool
+	NowFn          func() time.Time
+}
+
+// Server implements the MACAW v0.1 HTTP + WebSocket reference runtime.
+type Server struct {
+	cfg      Config
+	registry *registry.Registry
+	dedup    *messaging.Deduplicator
+	nowFn    func() time.Time
+
+	mu           sync.RWMutex
+	trustedInsts map[string]ed25519.PublicKey // instance_key_id -> pubkey
+	inboxes      map[string][]protocol.Envelope
+	wsClients    map[string]*WebSocketConn // agent_id -> active conn
+}
+
+// NewServer creates a new MACAW v0.1 Server.
+func NewServer(cfg Config) *Server {
+	if cfg.MaxFrameBytes <= 0 {
+		cfg.MaxFrameBytes = protocol.DefaultMaxFrameBytes
+	}
+	if cfg.TrustedOwners == nil {
+		cfg.TrustedOwners = make(map[string]ed25519.PublicKey)
+	}
+	if cfg.OwnerKey != nil {
+		cfg.TrustedOwners[cfg.OwnerKey.KeyID] = cfg.OwnerKey.PublicKey
+	}
+	nowFn := cfg.NowFn
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return &Server{
+		cfg:          cfg,
+		registry:     registry.New(),
+		dedup:        messaging.NewDeduplicator(protocol.DefaultDedupWindow),
+		nowFn:        nowFn,
+		trustedInsts: make(map[string]ed25519.PublicKey),
+		inboxes:      make(map[string][]protocol.Envelope),
+		wsClients:    make(map[string]*WebSocketConn),
+	}
+}
+
+// Registry returns the server's underlying Agent Registry.
+func (s *Server) Registry() *registry.Registry {
+	return s.registry
+}
+
+// RegisterTrustedInstance adds an Instance Ed25519 key explicitly (e.g., pre-shared/test fixtures).
+func (s *Server) RegisterTrustedInstance(keyID string, pub ed25519.PublicKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.trustedInsts[keyID] = pub
+}
+
+// Handler returns the HTTP mux serving MACAW v0.1 endpoints.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/macaw/v0.1/health", s.handleHealth)
+	mux.HandleFunc("/macaw/v0.1/agents", s.handleAgents)
+	mux.HandleFunc("/macaw/v0.1/inbox", s.handleInbox)
+	mux.HandleFunc("/macaw/v0.1/messages", s.handleMessages)
+	mux.HandleFunc("/macaw/v0.1/ws", s.handleWS)
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":      "ok",
+		"protocol":    protocol.ProtocolName,
+		"version":     protocol.ProtocolVersion,
+		"agent_id":    s.cfg.AgentID,
+		"instance_id": s.cfg.InstanceID,
+		"key_id":      s.cfg.InstanceKey.KeyID,
+		"agents":      len(s.registry.Query(nil)),
+	})
+}
+
+func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	q := &protocol.AgentDiscoverQuery{
+		ProtocolVersion: r.URL.Query().Get("version"),
+		Status:          r.URL.Query().Get("status"),
+	}
+	if capParam := r.URL.Query().Get("capability"); capParam != "" {
+		q.CapabilitiesAll = []string{capParam}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"results": s.registry.Query(q),
+	})
+}
+
+func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	agentID := r.URL.Query().Get("agent_id")
+	if agentID == "" {
+		writeJSON(w, http.StatusBadRequest, protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "missing agent_id"})
+		return
+	}
+	s.mu.Lock()
+	msgs := s.inboxes[agentID]
+	delete(s.inboxes, agentID)
+	s.mu.Unlock()
+	if msgs == nil {
+		msgs = []protocol.Envelope{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+}
+
+func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, s.cfg.MaxFrameBytes+1))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "failed to read body"})
+		return
+	}
+	if int64(len(raw)) > s.cfg.MaxFrameBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "envelope exceeds max_frame_bytes"})
+		return
+	}
+	respEnv, perr := s.ProcessRawEnvelope(raw, nil)
+	if perr != nil {
+		status := http.StatusBadRequest
+		switch perr.Code {
+		case protocol.ErrSignatureInvalid, protocol.ErrIdentityInvalid:
+			status = http.StatusUnauthorized
+		case protocol.ErrPermissionDenied, protocol.ErrPolicyDenied:
+			status = http.StatusForbidden
+		case protocol.ErrReplayDetected, protocol.ErrConflictDetected, protocol.ErrInvalidTransition:
+			status = http.StatusConflict
+		case protocol.ErrUnsupportedVersion:
+			status = http.StatusUnprocessableEntity
+		}
+		writeJSON(w, status, respEnv)
+		return
+	}
+	writeJSON(w, http.StatusOK, respEnv)
+}
+
+func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
+	ws, err := UpgradeWebSocket(w, r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	defer func() { _ = ws.Close() }()
+
+	var boundAgent string
+	defer func() {
+		if boundAgent != "" {
+			s.mu.Lock()
+			if s.wsClients[boundAgent] == ws {
+				delete(s.wsClients, boundAgent)
+			}
+			s.mu.Unlock()
+		}
+	}()
+
+	for {
+		raw, err := ws.ReadText(s.cfg.MaxFrameBytes)
+		if err != nil {
+			return
+		}
+		var peek protocol.Envelope
+		_ = json.Unmarshal(raw, &peek)
+
+		if boundAgent == "" && peek.Type != "handshake.hello" {
+			errEnv := s.makeErrorEnvelope(peek.Sender, peek.ConversationID, peek.MessageID, protocol.ErrPolicyDenied, "handshake.hello required before application traffic", false)
+			if b, err := json.Marshal(errEnv); err == nil {
+				_ = ws.WriteText(b)
+			}
+			continue
+		}
+
+		respEnv, perr := s.ProcessRawEnvelope(raw, &boundAgent)
+		if b, err := json.Marshal(respEnv); err == nil {
+			_ = ws.WriteText(b)
+		}
+		if perr == nil && peek.Type == "handshake.hello" && boundAgent != "" {
+			s.mu.Lock()
+			s.wsClients[boundAgent] = ws
+			// Flush queued inbox messages upon reconnect.
+			queued := s.inboxes[boundAgent]
+			delete(s.inboxes, boundAgent)
+			s.mu.Unlock()
+			for _, qmsg := range queued {
+				if qb, err := json.Marshal(qmsg); err == nil {
+					_ = ws.WriteText(qb)
+				}
+			}
+		}
+	}
+}
+
+// ProcessRawEnvelope validates, verifies, deduplicates, and routes a raw MACAW v0.1 JSON envelope.
+func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.Envelope, *protocol.ProtocolError) {
+	var env protocol.Envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid JSON envelope"}
+		return s.makeErrorEnvelope("", "conv_err", "", pe.Code, pe.Message, false), pe
+	}
+	if pe := protocol.ValidateEnvelopeStructure(&env); pe != nil {
+		return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+	}
+
+	// Freshness / expiration check.
+	now := s.nowFn()
+	if env.ExpiresAt != "" {
+		if exp, err := time.Parse(time.RFC3339Nano, env.ExpiresAt); err == nil {
+			if now.After(exp.Add(protocol.DefaultClockSkew)) {
+				pe := &protocol.ProtocolError{Code: protocol.ErrReplayDetected, Message: "envelope expired"}
+				return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+			}
+		}
+	}
+
+	// For handshake.hello, verify embedded DelegationCert first and register instance key.
+	if env.Type == "handshake.hello" {
+		return s.handleHandshakeHello(raw, &env, now, bindAgentOut)
+	}
+
+	// Verify envelope signature when required or present.
+	if s.cfg.RequireAuth || env.Signature != nil {
+		if env.Signature == nil {
+			pe := &protocol.ProtocolError{Code: protocol.ErrSignatureInvalid, Message: "missing envelope signature"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		s.mu.RLock()
+		pub, ok := s.trustedInsts[env.Signature.KeyID]
+		s.mu.RUnlock()
+		if !ok {
+			pe := &protocol.ProtocolError{Code: protocol.ErrIdentityInvalid, Message: "unknown sender instance key_id; complete handshake first"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		if !identity.VerifyRawObject(protocol.DomainEnvelope, raw, env.Signature, pub) {
+			pe := &protocol.ProtocolError{Code: protocol.ErrSignatureInvalid, Message: "envelope signature verification failed"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+	}
+
+	// Idempotency deduplication & replay detection.
+	canonPayload, err := identity.CanonicalizeJSON(env.Payload)
+	if err != nil {
+		pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid payload JSON"}
+		return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+	}
+	payloadHash := identity.SHA256Prefixed(canonPayload)
+	dedupRes, origID := s.dedup.CheckAndRecord(env.Sender, env.IdempotencyKey, payloadHash, env.MessageID)
+	if dedupRes == messaging.ResultReplayTampered {
+		pe := &protocol.ProtocolError{Code: protocol.ErrReplayDetected, Message: "idempotency_key reused with different payload hash"}
+		return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+	}
+	if dedupRes == messaging.ResultDuplicate {
+		return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
+			"status":             "ok",
+			"duplicate":          true,
+			"original_message":   origID,
+		}), nil
+	}
+
+	// Dispatch by type.
+	switch env.Type {
+	case "agent.discover":
+		return s.handleAgentDiscover(&env)
+	case "task.update":
+		var tu protocol.TaskUpdatePayload
+		if err := json.Unmarshal(env.Payload, &tu); err != nil || tu.ContractID == "" {
+			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid task.update payload"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		if !protocol.IsValidTaskTransition(tu.FromState, tu.ToState) {
+			pe := &protocol.ProtocolError{Code: protocol.ErrInvalidTransition, Message: "illegal transition " + tu.FromState + " -> " + tu.ToState}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+	}
+
+	// Route envelope to live WebSocket subscriber and/or persistent inbox.
+	deliveredLive := s.deliverEnvelope(env)
+	return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
+		"status":         "ok",
+		"message_id":     env.MessageID,
+		"delivered_live": deliveredLive,
+		"payload_hash":   payloadHash,
+	}), nil
+}
+
+func (s *Server) handleHandshakeHello(raw []byte, env *protocol.Envelope, now time.Time, bindAgentOut *string) (protocol.Envelope, *protocol.ProtocolError) {
+	var hp protocol.HandshakePayload
+	if err := json.Unmarshal(env.Payload, &hp); err != nil || hp.Phase != "hello" {
+		pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid handshake.hello payload"}
+		return s.makeHandshakeReject(env, pe), pe
+	}
+	supportsV01 := false
+	for _, v := range hp.SupportedVersions {
+		if v == protocol.ProtocolVersion {
+			supportsV01 = true
+			break
+		}
+	}
+	if !supportsV01 {
+		pe := &protocol.ProtocolError{Code: protocol.ErrUnsupportedVersion, Message: "no mutually supported protocol version"}
+		return s.makeHandshakeReject(env, pe), pe
+	}
+	supportsJSON := false
+	for _, e := range hp.Encodings {
+		if e == "json" {
+			supportsJSON = true
+			break
+		}
+	}
+	if !supportsJSON {
+		pe := &protocol.ProtocolError{Code: protocol.ErrUnsupportedEncoding, Message: "encoding 'json' required for v0.1"}
+		return s.makeHandshakeReject(env, pe), pe
+	}
+	if hp.Nonce == "" {
+		pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "missing handshake nonce"}
+		return s.makeHandshakeReject(env, pe), pe
+	}
+	if hp.DelegationCert == nil {
+		pe := &protocol.ProtocolError{Code: protocol.ErrIdentityInvalid, Message: "missing delegation_cert in handshake.hello"}
+		return s.makeHandshakeReject(env, pe), pe
+	}
+	if hp.DelegationCert.AgentID != env.Sender || hp.DelegationCert.InstanceID != env.SenderInstance {
+		pe := &protocol.ProtocolError{Code: protocol.ErrIdentityInvalid, Message: "delegation_cert does not match envelope sender/sender_instance"}
+		return s.makeHandshakeReject(env, pe), pe
+	}
+
+	s.mu.RLock()
+	ownerPub, trusted := s.cfg.TrustedOwners[hp.DelegationCert.OwnerKeyID]
+	s.mu.RUnlock()
+	if !trusted {
+		pe := &protocol.ProtocolError{Code: protocol.ErrPolicyDenied, Message: "untrusted owner_key_id: " + hp.DelegationCert.OwnerKeyID}
+		return s.makeHandshakeReject(env, pe), pe
+	}
+
+	// Extract raw delegation_cert bytes for exact signature verification.
+	var payloadMap map[string]json.RawMessage
+	_ = json.Unmarshal(env.Payload, &payloadMap)
+	if pe := identity.VerifyDelegationCert(hp.DelegationCert, payloadMap["delegation_cert"], ownerPub, now); pe != nil {
+		return s.makeHandshakeReject(env, pe), pe
+	}
+	instPub, _ := identity.ParsePublicKey(hp.DelegationCert.InstancePublicKey)
+	if env.Signature == nil || !identity.VerifyRawObject(protocol.DomainEnvelope, raw, env.Signature, instPub) {
+		pe := &protocol.ProtocolError{Code: protocol.ErrSignatureInvalid, Message: "handshake.hello envelope signature invalid"}
+		return s.makeHandshakeReject(env, pe), pe
+	}
+
+	// Bind instance key and optional live WS session.
+	s.RegisterTrustedInstance(hp.DelegationCert.InstanceKeyID, instPub)
+	if bindAgentOut != nil {
+		*bindAgentOut = env.Sender
+	}
+
+	serverNonce, _ := identity.RandomNonceB64URL()
+	acceptPayload := protocol.HandshakePayload{
+		Phase:              "accept",
+		SelectedVersion:    protocol.ProtocolVersion,
+		SelectedEncoding:   "json",
+		Features:           []string{"sig.ed25519", "tasks.contracts"},
+		Nonce:              serverNonce,
+		PeerNonce:          hp.Nonce,
+		PeerNonceSignature: identity.SignNonce(hp.Nonce, s.cfg.InstanceKey),
+		DelegationCert:     s.cfg.DelegationCert,
+		MaxFrameBytes:      int(s.cfg.MaxFrameBytes),
+	}
+	pb, _ := json.Marshal(acceptPayload)
+	resp := s.newEnvelope("handshake.accept", env.Sender, env.ConversationID, env.MessageID, pb)
+	_ = identity.SignEnvelope(&resp, s.cfg.InstanceKey)
+	return resp, nil
+}
+
+func (s *Server) handleAgentDiscover(env *protocol.Envelope) (protocol.Envelope, *protocol.ProtocolError) {
+	var dp protocol.AgentDiscoverPayload
+	if err := json.Unmarshal(env.Payload, &dp); err != nil {
+		pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid agent.discover payload"}
+		return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+	}
+	switch dp.Op {
+	case "announce":
+		if dp.AgentCard == nil {
+			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "missing agent_card"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		if dp.AgentCard.Signature == nil {
+			pe := &protocol.ProtocolError{Code: protocol.ErrSignatureInvalid, Message: "agent_card must be signed"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		s.mu.RLock()
+		ownerPub, ok := s.cfg.TrustedOwners[dp.AgentCard.Signature.KeyID]
+		s.mu.RUnlock()
+		if !ok {
+			pe := &protocol.ProtocolError{Code: protocol.ErrPolicyDenied, Message: "untrusted agent_card signer"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		var payloadMap map[string]json.RawMessage
+		_ = json.Unmarshal(env.Payload, &payloadMap)
+		if !identity.VerifyRawObject(protocol.DomainAgentCard, payloadMap["agent_card"], dp.AgentCard.Signature, ownerPub) {
+			pe := &protocol.ProtocolError{Code: protocol.ErrSignatureInvalid, Message: "agent_card signature verification failed"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		s.registry.Announce(*dp.AgentCard)
+		return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
+			"status":   "ok",
+			"agent_id": dp.AgentCard.AgentID,
+			"op":       "announce",
+		}), nil
+	case "withdraw":
+		target := dp.AgentID
+		if target == "" {
+			target = env.Sender
+		}
+		removed := s.registry.Withdraw(target)
+		return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
+			"status":  "ok",
+			"removed": removed,
+		}), nil
+	case "query":
+		results := s.registry.Query(dp.Query)
+		resPayload := protocol.AgentDiscoverPayload{Op: "results", Results: results}
+		pb, _ := json.Marshal(resPayload)
+		resp := s.newEnvelope("agent.discover", env.Sender, env.ConversationID, env.MessageID, pb)
+		_ = identity.SignEnvelope(&resp, s.cfg.InstanceKey)
+		return resp, nil
+	default:
+		pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "unsupported agent.discover op: " + dp.Op}
+		return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+	}
+}
+
+func (s *Server) deliverEnvelope(env protocol.Envelope) bool {
+	if env.Recipient == "" || env.Recipient == s.cfg.AgentID {
+		return false
+	}
+	s.mu.Lock()
+	ws := s.wsClients[env.Recipient]
+	if ws != nil {
+		s.mu.Unlock()
+		if b, err := json.Marshal(env); err == nil {
+			if err := ws.WriteText(b); err == nil {
+				return true
+			}
+		}
+		s.mu.Lock()
+	}
+	s.inboxes[env.Recipient] = append(s.inboxes[env.Recipient], env)
+	s.mu.Unlock()
+	return false
+}
+
+func (s *Server) newEnvelope(msgType, recipient, convID, replyTo string, payload json.RawMessage) protocol.Envelope {
+	id, _ := identity.RandomNonceB64URL()
+	if len(id) > 16 {
+		id = id[:16]
+	}
+	msgID := "msg_" + id
+	var replyPtr *string
+	if replyTo != "" {
+		replyPtr = &replyTo
+	}
+	return protocol.Envelope{
+		Protocol:       protocol.ProtocolName,
+		Version:        protocol.ProtocolVersion,
+		MessageID:      msgID,
+		IdempotencyKey: "idem_" + id,
+		Type:           msgType,
+		Sender:         s.cfg.AgentID,
+		SenderInstance: s.cfg.InstanceID,
+		Recipient:      recipient,
+		ConversationID: convID,
+		Timestamp:      s.nowFn().UTC().Format(time.RFC3339),
+		ReplyTo:        replyPtr,
+		Payload:        payload,
+	}
+}
+
+func (s *Server) makeHandshakeReject(req *protocol.Envelope, pe *protocol.ProtocolError) protocol.Envelope {
+	pb, _ := json.Marshal(protocol.HandshakePayload{
+		Phase:     "reject",
+		ErrorCode: pe.Code,
+		Reason:    pe.Message,
+	})
+	resp := s.newEnvelope("handshake.reject", req.Sender, req.ConversationID, req.MessageID, pb)
+	_ = identity.SignEnvelope(&resp, s.cfg.InstanceKey)
+	return resp
+}
+
+func (s *Server) makeResponseEnvelope(recipient, convID, replyTo string, result any) protocol.Envelope {
+	pb, _ := json.Marshal(map[string]any{"status": "ok", "result": result})
+	resp := s.newEnvelope("response", recipient, convID, replyTo, pb)
+	_ = identity.SignEnvelope(&resp, s.cfg.InstanceKey)
+	return resp
+}
+
+func (s *Server) makeErrorEnvelope(recipient, convID, replyTo, code, message string, retryable bool) protocol.Envelope {
+	if recipient == "" {
+		recipient = "agent.local/unknown"
+	}
+	if convID == "" {
+		convID = "conv_err"
+	}
+	body := map[string]any{
+		"code":      code,
+		"message":   message,
+		"retryable": retryable,
+	}
+	if replyTo != "" {
+		body["failed_message_id"] = replyTo
+	}
+	pb, _ := json.Marshal(body)
+	resp := s.newEnvelope("error", recipient, convID, replyTo, pb)
+	_ = identity.SignEnvelope(&resp, s.cfg.InstanceKey)
+	return resp
+}
