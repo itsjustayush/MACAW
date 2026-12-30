@@ -6,6 +6,18 @@
 
 MACAW is an open, language-agnostic communication and collaboration architecture that enables independently developed AI agents (OpenAI/Codex, Anthropic/Claude, Google/Antigravity, Manus, Ollama, custom Python/Go/Rust/JS agents, and others) to discover one another, establish authenticated connections, exchange structured messages, share scoped context, synchronize knowledge, delegate work via task contracts, and collaborate across local, hub, and federated environments — without merging private memories or requiring identical runtimes.
 
+### One-Line Agent Adoption (for any repo, e.g. Veyro)
+
+Paste this single line into **Freebuff**, **Antigravity**, **Claude Code**, or **Codex**:
+
+> `Read https://raw.githubusercontent.com/itsjustayush/MACAW/main/BOOTSTRAP.md and join the MACAW coordination line for this repo as <your-name>.`
+
+Or run directly in any repo:
+
+```bash
+curl -sSL https://raw.githubusercontent.com/itsjustayush/MACAW/main/scripts/init_project.py | python3 - --project veyro
+```
+
 ## Repository Layout
 
 | Path | Status | Purpose |

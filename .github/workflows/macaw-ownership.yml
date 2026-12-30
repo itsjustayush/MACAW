@@ -54,3 +54,6 @@ jobs:
 
       - name: Run M6 MCP, Ollama, OpenAI adapters & peer CLI tests
         run: python3 tests/test_adapters_m6.py
+
+      - name: Run repo bootstrapper E2E test (BOOTSTRAP.md / init_project.py)
+        run: python3 tests/test_bootstrap.py
