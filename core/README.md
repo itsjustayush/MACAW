@@ -1,4 +1,4 @@
-# MACAW Core Runtime (`core/`) — M2 Reference Server
+# MACAW Core Runtime (`core/`) — M2 + M4 Reference Server
 
 Zero-dependency **Go 1.24** reference implementation of the MACAW `v0.1` core protocol, verified directly against [`conformance/v0.1/`](../conformance/v0.1/).
 
@@ -6,12 +6,14 @@ Zero-dependency **Go 1.24** reference implementation of the MACAW `v0.1` core pr
 
 | Package | Responsibility |
 | --- | --- |
-| `protocol/` | Envelope, DelegationCert, CapabilityToken, AgentCard, Handshake, HLC comparator, error codes, task state machine |
+| `protocol/` | Envelope, DelegationCert, CapabilityToken, AgentCard, Handshake, TaskContract, ContextRecord, ConflictEntry, HLC comparator, error codes, task state machine |
 | `identity/` | RFC 8785-compatible JCS canonicalizer (UTF-16 key order, no HTML escaping), SHA-256 `key_id`, Ed25519 signing/verification, delegation cert & capability attenuation checks |
 | `registry/` | Thread-safe Agent Registry with TTL leases, capability filtering, and `private` visibility exclusion |
 | `messaging/` | At-least-once `(sender, idempotency_key)` deduplication and tampered replay detection (`REPLAY_DETECTED`) |
+| `context/` | Shared Context Spaces with HLC-ordered append-only log, `content_hash` verification, `snapshot`/`delta` sync, tombstones, and divergence conflict detection |
+| `collaboration/` | Task Contract tracker, lifecycle transition checks, and cross-agent `allowed_paths` glob overlap detection (`CONFLICT_DETECTED`) |
 | `transport/` | HTTP + pure-stdlib RFC 6455 WebSocket server, signed 2-step handshake, routing, and persistent inbox replay on reconnect |
-| `cmd/macawd/` | Minimal runnable daemon (`--addr`, `--trust-test-owner`) |
+| `cmd/macawd/` | Minimal runnable daemon (`--addr`, `--trust-test-owner`, `--trust-owner-key`) |
 
 ## HTTP & WebSocket Endpoints
 
@@ -20,7 +22,10 @@ Zero-dependency **Go 1.24** reference implementation of the MACAW `v0.1` core pr
 | `/macaw/v0.1/health` | `GET` | Runtime status, hub `key_id`, active agent count |
 | `/macaw/v0.1/agents` | `GET` | Query registered non-private agents (`?capability=...&status=...&version=0.1`) |
 | `/macaw/v0.1/inbox` | `GET` | Drain queued persistent envelopes (`?agent_id=...`) |
-| `/macaw/v0.1/messages` | `POST` | Submit any signed MACAW `v0.1` envelope (handshake, discover, message, task.*) |
+| `/macaw/v0.1/context` | `GET` | Pull Shared Context Space (`?space_id=...&mode=snapshot|delta&since_cursor=...`) |
+| `/macaw/v0.1/tasks` | `GET` | List tracked Task Contracts (`?project_id=...`) |
+| `/macaw/v0.1/conflicts` | `GET` | List detected `context_divergence` and `path_overlap` conflicts (`?scope_id=...`) |
+| `/macaw/v0.1/messages` | `POST` | Submit any signed MACAW `v0.1` envelope (handshake, discover, message, context.sync, task.*) |
 | `/macaw/v0.1/ws` | `GET` (Upgrade) | Real-time duplex WebSocket (requires `handshake.hello` first) |
 
 ## Run & Test

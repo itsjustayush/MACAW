@@ -11,6 +11,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable
 
+import time
 from .crypto import (
     DOMAIN_AGENT_CARD,
     DOMAIN_ENVELOPE,
@@ -18,8 +19,10 @@ from .crypto import (
     PROTOCOL_VERSION,
     KeyPair,
     issue_delegation_cert,
+    jcs_canonicalize,
     random_id,
     random_nonce,
+    sha256_prefixed,
     utc_now_rfc3339,
     verify_nonce_signature,
 )
@@ -414,6 +417,85 @@ class Agent:
             reply_to=reply_to,
         )
         return self._http_post_envelope(env)
+
+    def sync_context(
+        self,
+        space_id: str,
+        key: str,
+        content: Any,
+        *,
+        version: int = 1,
+        op: str = "put",
+        prev_hashes: list[str] | None = None,
+        conflict_policy: str = "human_mediated",
+        retention: str = "project",
+        record_id: str | None = None,
+        to: str | None = None,
+        conversation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Publish a versioned HLC-stamped record into a Shared Context Space."""
+        now_ms = int(time.time() * 1000)
+        body_bytes = b"" if op == "delete" else jcs_canonicalize(content)
+        content_hash = sha256_prefixed(body_bytes)
+        record: dict[str, Any] = {
+            "record_id": record_id or random_id("rec", 6),
+            "space_id": space_id,
+            "key": key,
+            "version": version,
+            "prev_hashes": prev_hashes or [],
+            "op": op,
+            "content_hash": content_hash,
+            "conflict_policy": conflict_policy,
+            "retention": retention,
+            "source_agent": self.agent_id,
+            "source_instance": self.instance_id,
+            "hlc": {"wall_ms": now_ms, "logical": 0, "node_id": self.instance_id},
+            "timestamp": utc_now_rfc3339(),
+        }
+        if op != "delete":
+            record["content"] = content
+        env = self._build_envelope(
+            "context.sync",
+            to or self.hub_agent_id,
+            {
+                "space_id": space_id,
+                "sync_mode": "delta",
+                "cursor": "cur_000000",
+                "records": [record],
+            },
+            conversation_id=conversation_id,
+        )
+        return self._http_post_envelope(env)
+
+    def get_context(
+        self,
+        space_id: str,
+        *,
+        mode: str = "snapshot",
+        since_cursor: str | None = None,
+    ) -> dict[str, Any]:
+        if not self.base_url:
+            raise RuntimeError("Agent is not connected; call connect() first")
+        params: dict[str, str] = {"space_id": space_id, "mode": mode}
+        if since_cursor is not None:
+            params["since_cursor"] = since_cursor
+        qs = urllib.parse.urlencode(params)
+        with urllib.request.urlopen(f"{self.base_url}/macaw/v0.1/context?{qs}", timeout=10.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def get_tasks(self, project_id: str | None = None) -> list[dict[str, Any]]:
+        if not self.base_url:
+            raise RuntimeError("Agent is not connected; call connect() first")
+        qs = f"?{urllib.parse.urlencode({'project_id': project_id})}" if project_id else ""
+        with urllib.request.urlopen(f"{self.base_url}/macaw/v0.1/tasks{qs}", timeout=10.0) as resp:
+            return json.loads(resp.read().decode("utf-8")).get("tasks", [])
+
+    def get_conflicts(self, scope_id: str | None = None) -> list[dict[str, Any]]:
+        if not self.base_url:
+            raise RuntimeError("Agent is not connected; call connect() first")
+        qs = f"?{urllib.parse.urlencode({'scope_id': scope_id})}" if scope_id else ""
+        with urllib.request.urlopen(f"{self.base_url}/macaw/v0.1/conflicts{qs}", timeout=10.0) as resp:
+            return json.loads(resp.read().decode("utf-8")).get("conflicts", [])
 
     def poll_inbox(self) -> list[Message]:
         if not self.base_url:

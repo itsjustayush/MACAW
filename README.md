@@ -14,14 +14,26 @@ MACAW is an open, language-agnostic communication and collaboration architecture
 | [`schemas/v0.1/`](schemas/v0.1/) | **M1 Active (`v0.1-draft`)** | JSON Schema (Draft 2020-12) definitions for envelopes, payloads, identity, capabilities, tasks, context, and Work Graph |
 | [`conformance/v0.1/`](conformance/v0.1/) | **M1 Active** | Deterministic, Ed25519-signed conformance test vectors (valid & invalid) |
 | [`tests/`](tests/) | **M1 Active** | Vector generator (`generate_vectors.py`) and Python verifier (`verify_conformance.py`) |
-| [`core/`](core/) | **M2 Active (Go 1.24)** | Zero-dependency Go reference server (handshake, registry, HTTP + WebSocket) + Go conformance suite |
-| [`sdk/`](sdk/) | **M3 Active (Python & Go)** | Python SDK (`macaw-sdk`, stdlib HTTP/WS + `cryptography`) and Go client SDK (`sdk/go`) |
+| [`core/`](core/) | **M2 + M4 Active (Go 1.24)** | Zero-dependency Go reference server (handshake, registry, HTTP/WS, Shared Context Spaces, `allowed_paths` overlap detection) |
+| [`sdk/`](sdk/) | **M3 + M4 Active (Python & Go)** | Python SDK (`macaw-sdk`, stdlib HTTP/WS + `cryptography`) and Go client SDK (`sdk/go`) |
+| [`.macaw/`](.macaw/) & [`TASKS.md`](TASKS.md) | **Active** | Git-repo multi-agent coordination kit (for Freebuff, Antigravity, or any two Git-connected agents) |
+| [`adapters/git/`](adapters/git/) | **Active** | Zero-dependency `check_ownership.py` glob overlap checker + GitHub Actions CI |
 | [`examples/`](examples/) | **M1–M3 Active** | Architecture walkthrough (`veyro-collaboration.md`) and live two-agent demo (`two_agent_demo.py`) |
 | [`docs/`](docs/) | **M1 Active** | Consolidated architecture overview and reference inspirations |
-| [`adapters/`](adapters/) | Planned (M6) | Optional adapters for MCP, Ollama, OpenAI, Git, and custom runtimes |
+| [`adapters/`](adapters/) | Planned (M6) | Additional optional adapters for MCP, Ollama, OpenAI, and custom runtimes |
 | [`studio/`](studio/) | Planned (Post-M5) | Optional control-plane UI and session inspector |
 
 ## Quick Start
+
+### 0. Multi-Agent Git Coordination (usable today)
+
+Check `.macaw/tasks.json` for overlapping `allowed_paths` across active agents:
+
+```bash
+python3 adapters/git/check_ownership.py
+```
+
+See [`.macaw/README.md`](.macaw/README.md) and [`TASKS.md`](TASKS.md) for the 3-step branch/PR workflow.
 
 ### 1. Python Conformance Verification (M1)
 
@@ -35,7 +47,7 @@ Regenerate deterministic `v0.1` conformance vectors (requires `cryptography`):
 python3 tests/generate_vectors.py
 ```
 
-### 2. Go Core Server & Conformance Tests (M2)
+### 2. Go Core Server & Conformance Tests (M2 + M4)
 
 Requires Go 1.24+ (zero external module dependencies):
 
@@ -45,13 +57,16 @@ go test -v ./...
 go run ./cmd/macawd --addr 127.0.0.1:7700 --trust-test-owner
 ```
 
-Check health in another terminal:
+Check health, context, tasks, and conflicts in another terminal:
 
 ```bash
 curl http://127.0.0.1:7700/macaw/v0.1/health
+curl "http://127.0.0.1:7700/macaw/v0.1/context?space_id=ctx_live&mode=snapshot"
+curl http://127.0.0.1:7700/macaw/v0.1/tasks
+curl http://127.0.0.1:7700/macaw/v0.1/conflicts
 ```
 
-### 3. Python & Go SDKs + Live Two-Agent Demo (M3)
+### 3. Python & Go SDKs + Live Two-Agent Demo (M3 + M4)
 
 Run the automated cross-language E2E suite (compiles `macawd` and connects two Python SDK agents over HTTP & WebSocket):
 
@@ -86,11 +101,11 @@ PYTHONPATH=sdk/python python3 examples/two_agent_demo.py
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | **M1** | Protocol specification, message schemas, identity, and conformance vectors | **Complete (`v0.1-draft`)** |
-| **M2** | Go core server, handshake, registration, and HTTP/WebSocket messaging | **Complete (minimal reference server)** |
+| **M2** | Go core server, handshake, registration, and HTTP/WebSocket messaging | **Complete** |
 | **M3** | Python and Go SDKs, agent discovery, and live two-agent demo | **Complete (`v0.1-alpha`)** |
-| **M4** | Shared Context Spaces, HLC event log, and synchronization | Planned |
-| **M5** | Task contracts, capability enforcement, and conflict resolution | Planned |
-| **M6** | Federation, distributed deployments, and MCP/Git/LLM adapters | Planned |
+| **M4** | Shared Context Spaces, HLC log, `context.sync`, tombstones, and `allowed_paths` overlap detection | **Complete (in-memory core + Git CI kit)** |
+| **M5** | Persistent SQLite storage, capability enforcement, Work Graph projection, and resolution workflows | Planned |
+| **M6** | Federation, distributed deployments, and MCP/Ollama/OpenAI adapters | Planned |
 
 ## License
 

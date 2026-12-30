@@ -1,0 +1,30 @@
+{
+  "protocol": "macaw",
+  "version": "0.1",
+  "project_id": "project_macaw",
+  "updated_at": "2026-12-30T08:21:00Z",
+  "tasks": [
+    {
+      "contract_id": "task_m1_spec_schemas",
+      "project_id": "project_macaw",
+      "objective": "Establish v0.1-draft protocol specs, JSON Schemas, ADR-0001, and signed conformance suite.",
+      "requester_agent": "owner.local/alice",
+      "assigned_agent": "agent.local/antigravity",
+      "branch": "main",
+      "status": "INTEGRATED",
+      "allowed_paths": ["specification/**", "schemas/**", "conformance/**", "tests/**"],
+      "deliverables": ["specification/*.md", "schemas/v0.1/**/*.json", "conformance/v0.1/**"]
+    },
+    {
+      "contract_id": "task_m2_m3_runtime_sdks",
+      "project_id": "project_macaw",
+      "objective": "Implement zero-dependency Go core runtime (macawd), Python SDK, Go SDK, and live two-agent demo.",
+      "requester_agent": "owner.local/alice",
+      "assigned_agent": "agent.local/antigravity",
+      "branch": "main",
+      "status": "INTEGRATED",
+      "allowed_paths": ["core/**", "sdk/python/**", "sdk/go/**", "examples/**"],
+      "deliverables": ["core/", "sdk/python/", "sdk/go/", "examples/two_agent_demo.py"]
+    }
+  ]
+}

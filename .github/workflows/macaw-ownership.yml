@@ -1,0 +1,47 @@
+name: MACAW Conformance & Ownership
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install cryptography for Ed25519 verification
+        run: python3 -m pip install --upgrade cryptography
+
+      - name: Check task ownership & allowed_paths conflicts
+        run: python3 adapters/git/check_ownership.py
+
+      - name: Run Python conformance suite (M1)
+        run: python3 tests/verify_conformance.py
+
+      - name: Run Go core tests & conformance suite (M2 + M4)
+        working-directory: core
+        run: |
+          go vet ./...
+          go test -v ./...
+
+      - name: Run Go SDK tests (M3)
+        working-directory: sdk/go
+        run: |
+          go vet ./...
+          go test -v ./...
+
+      - name: Run live Python SDK <-> Go macawd E2E tests
+        run: python3 tests/test_python_sdk_live.py

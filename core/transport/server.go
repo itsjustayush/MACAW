@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/itsjustayush/MACAW/core/collaboration"
+	contextstore "github.com/itsjustayush/MACAW/core/context"
 	"github.com/itsjustayush/MACAW/core/identity"
 	"github.com/itsjustayush/MACAW/core/messaging"
 	"github.com/itsjustayush/MACAW/core/protocol"
@@ -33,6 +35,8 @@ type Server struct {
 	cfg      Config
 	registry *registry.Registry
 	dedup    *messaging.Deduplicator
+	ctxStore *contextstore.Store
+	tasks    *collaboration.Tracker
 	nowFn    func() time.Time
 
 	mu           sync.RWMutex
@@ -60,6 +64,8 @@ func NewServer(cfg Config) *Server {
 		cfg:          cfg,
 		registry:     registry.New(),
 		dedup:        messaging.NewDeduplicator(protocol.DefaultDedupWindow),
+		ctxStore:     contextstore.New(),
+		tasks:        collaboration.New(),
 		nowFn:        nowFn,
 		trustedInsts: make(map[string]ed25519.PublicKey),
 		inboxes:      make(map[string][]protocol.Envelope),
@@ -70,6 +76,16 @@ func NewServer(cfg Config) *Server {
 // Registry returns the server's underlying Agent Registry.
 func (s *Server) Registry() *registry.Registry {
 	return s.registry
+}
+
+// ContextStore returns the server's Shared Context Spaces store.
+func (s *Server) ContextStore() *contextstore.Store {
+	return s.ctxStore
+}
+
+// Tasks returns the server's collaboration TaskContract tracker.
+func (s *Server) Tasks() *collaboration.Tracker {
+	return s.tasks
 }
 
 // RegisterTrustedInstance adds an Instance Ed25519 key explicitly (e.g., pre-shared/test fixtures).
@@ -85,6 +101,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/macaw/v0.1/health", s.handleHealth)
 	mux.HandleFunc("/macaw/v0.1/agents", s.handleAgents)
 	mux.HandleFunc("/macaw/v0.1/inbox", s.handleInbox)
+	mux.HandleFunc("/macaw/v0.1/context", s.handleContext)
+	mux.HandleFunc("/macaw/v0.1/tasks", s.handleTasks)
+	mux.HandleFunc("/macaw/v0.1/conflicts", s.handleConflicts)
 	mux.HandleFunc("/macaw/v0.1/messages", s.handleMessages)
 	mux.HandleFunc("/macaw/v0.1/ws", s.handleWS)
 	return mux
@@ -147,6 +166,47 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		msgs = []protocol.Envelope{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+}
+
+func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	spaceID := r.URL.Query().Get("space_id")
+	if spaceID == "" {
+		writeJSON(w, http.StatusBadRequest, protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "missing space_id"})
+		return
+	}
+	mode := r.URL.Query().Get("mode")
+	if mode == "delta" {
+		since := r.URL.Query().Get("since_cursor")
+		writeJSON(w, http.StatusOK, s.ctxStore.Delta(spaceID, since))
+		return
+	}
+	writeJSON(w, http.StatusOK, s.ctxStore.Snapshot(spaceID))
+}
+
+func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tasks": s.tasks.List(r.URL.Query().Get("project_id")),
+	})
+}
+
+func (s *Server) handleConflicts(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	scope := r.URL.Query().Get("scope_id")
+	all := append(s.ctxStore.Conflicts(scope), s.tasks.Conflicts(scope)...)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"conflicts": all,
+	})
 }
 
 func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
@@ -297,9 +357,9 @@ func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.
 	}
 	if dedupRes == messaging.ResultDuplicate {
 		return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
-			"status":             "ok",
-			"duplicate":          true,
-			"original_message":   origID,
+			"status":           "ok",
+			"duplicate":        true,
+			"original_message": origID,
 		}), nil
 	}
 
@@ -307,14 +367,51 @@ func (s *Server) ProcessRawEnvelope(raw []byte, bindAgentOut *string) (protocol.
 	switch env.Type {
 	case "agent.discover":
 		return s.handleAgentDiscover(&env)
+	case "context.sync":
+		var cp protocol.ContextSyncPayload
+		if err := json.Unmarshal(env.Payload, &cp); err != nil {
+			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid context.sync payload"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		applyRes, pe := s.ctxStore.Apply(cp.SpaceID, cp.Records)
+		if pe != nil {
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		deliveredLive := s.deliverEnvelope(env)
+		return s.makeResponseEnvelope(env.Sender, env.ConversationID, env.MessageID, map[string]any{
+			"status":         "ok",
+			"space_id":       cp.SpaceID,
+			"cursor":         applyRes.Cursor,
+			"applied":        applyRes.Applied,
+			"skipped":        applyRes.Skipped,
+			"conflicts":      applyRes.Conflicts,
+			"delivered_live": deliveredLive,
+		}), nil
+	case "task.request":
+		var tr protocol.TaskRequestPayload
+		if err := json.Unmarshal(env.Payload, &tr); err != nil {
+			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid task.request payload"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		if pe := s.tasks.Propose(tr.Contract); pe != nil {
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
 	case "task.update":
 		var tu protocol.TaskUpdatePayload
 		if err := json.Unmarshal(env.Payload, &tu); err != nil || tu.ContractID == "" {
 			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid task.update payload"}
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
-		if !protocol.IsValidTaskTransition(tu.FromState, tu.ToState) {
-			pe := &protocol.ProtocolError{Code: protocol.ErrInvalidTransition, Message: "illegal transition " + tu.FromState + " -> " + tu.ToState}
+		if pe := s.tasks.Transition(tu.ContractID, tu.FromState, tu.ToState); pe != nil {
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+	case "task.complete":
+		var tc protocol.TaskCompletePayload
+		if err := json.Unmarshal(env.Payload, &tc); err != nil || tc.ContractID == "" {
+			pe := &protocol.ProtocolError{Code: protocol.ErrSchemaInvalid, Message: "invalid task.complete payload"}
+			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
+		}
+		if pe := s.tasks.Complete(tc.ContractID, tc.Status); pe != nil {
 			return s.makeErrorEnvelope(env.Sender, env.ConversationID, env.MessageID, pe.Code, pe.Message, false), pe
 		}
 	}

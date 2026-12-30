@@ -230,6 +230,94 @@ type TaskUpdatePayload struct {
 	PrevEventHash string  `json:"prev_event_hash,omitempty"`
 }
 
+// Deliverable describes a task output artifact.
+type Deliverable struct {
+	DeliverableID string `json:"deliverable_id"`
+	Name          string `json:"name"`
+	Kind          string `json:"kind"`
+	Path          string `json:"path,omitempty"`
+	ContentHash   string `json:"content_hash,omitempty"`
+	URI           string `json:"uri,omitempty"`
+}
+
+// TaskContract defines structured delegated work with explicit path ownership.
+type TaskContract struct {
+	ContractID           string        `json:"contract_id"`
+	ProjectID            string        `json:"project_id"`
+	Objective            string        `json:"objective"`
+	RequesterAgent       string        `json:"requester_agent"`
+	AssignedAgent        string        `json:"assigned_agent"`
+	Requirements         []string      `json:"requirements"`
+	Constraints          []string      `json:"constraints,omitempty"`
+	ContextRefs          []string      `json:"context_refs,omitempty"`
+	AllowedPaths         []string      `json:"allowed_paths,omitempty"`
+	AllowedResources     []string      `json:"allowed_resources,omitempty"`
+	Dependencies         []string      `json:"dependencies,omitempty"`
+	Deliverables         []Deliverable `json:"deliverables"`
+	CompletionConditions []string      `json:"completion_conditions"`
+	Deadline             string        `json:"deadline,omitempty"`
+}
+
+// TaskRequestPayload wraps a proposed TaskContract.
+type TaskRequestPayload struct {
+	Contract TaskContract `json:"contract"`
+	Note     string       `json:"note,omitempty"`
+}
+
+// TaskCompletePayload reports task completion with deliverable refs.
+type TaskCompletePayload struct {
+	ContractID        string        `json:"contract_id"`
+	Status            string        `json:"status"`
+	Summary           string        `json:"summary"`
+	Deliverables      []Deliverable `json:"deliverables"`
+	VerificationNotes string        `json:"verification_notes,omitempty"`
+	PrevEventHash     string        `json:"prev_event_hash,omitempty"`
+}
+
+// ContextRecord is a single versioned entry in a Shared Context Space.
+type ContextRecord struct {
+	RecordID       string          `json:"record_id"`
+	SpaceID        string          `json:"space_id"`
+	Key            string          `json:"key"`
+	Version        int             `json:"version"`
+	PrevHashes     []string        `json:"prev_hashes,omitempty"`
+	Op             string          `json:"op"`
+	Content        json.RawMessage `json:"content,omitempty"`
+	ContentHash    string          `json:"content_hash"`
+	ConflictPolicy string          `json:"conflict_policy"`
+	MergeStrategy  string          `json:"merge_strategy,omitempty"`
+	Retention      string          `json:"retention"`
+	ExpiresAt      string          `json:"expires_at,omitempty"`
+	SourceAgent    string          `json:"source_agent"`
+	SourceInstance string          `json:"source_instance"`
+	HLC            HLC             `json:"hlc"`
+	Timestamp      string          `json:"timestamp"`
+}
+
+// ContextSyncPayload carries snapshot, delta, or event context updates.
+type ContextSyncPayload struct {
+	SpaceID      string          `json:"space_id"`
+	SyncMode     string          `json:"sync_mode"`
+	SinceCursor  *string         `json:"since_cursor,omitempty"`
+	Cursor       string          `json:"cursor"`
+	SnapshotHash string          `json:"snapshot_hash,omitempty"`
+	Records      []ContextRecord `json:"records"`
+	HasMore      bool            `json:"has_more,omitempty"`
+}
+
+// ConflictEntry records a detected context or workspace path conflict.
+type ConflictEntry struct {
+	ConflictID string   `json:"conflict_id"`
+	Kind       string   `json:"kind"` // "context_divergence" | "path_overlap"
+	ScopeID    string   `json:"scope_id"`
+	Key        string   `json:"key"`
+	Policy     string   `json:"policy"`
+	Actors     []string `json:"actors"`
+	Refs       []string `json:"refs"`
+	Summary    string   `json:"summary"`
+	DetectedAt string   `json:"detected_at"`
+}
+
 // AllowedTaskTransitions mirrors specification/tasks.md section 2.1.
 var AllowedTaskTransitions = map[string]map[string]bool{
 	"PROPOSED":    {"REVIEWED": true, "ACCEPTED": true, "REJECTED": true, "CANCELLED": true},

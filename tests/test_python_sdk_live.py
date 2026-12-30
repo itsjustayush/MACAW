@@ -124,6 +124,49 @@ def main() -> int:
                 assert exc.code == "INVALID_TRANSITION", f"got {exc.code}"
             print("[PASS] Illegal task transition rejected (INVALID_TRANSITION)")
 
+            # 7. M4: Shared Context Space sync + snapshot + delta + divergence conflict
+            sync1 = dev.sync_context("ctx_live", "arch/db", {"engine": "sqlite-wal"}, record_id="rec_live_1")
+            assert sync1["payload"]["result"]["cursor"] == "cur_000001"
+            sync2 = res.sync_context("ctx_live", "arch/db", {"engine": "badger"}, version=2, record_id="rec_live_2")
+            assert sync2["payload"]["result"]["conflicts"], "expected context_divergence conflict"
+            snap = dev.get_context("ctx_live", mode="snapshot")
+            assert snap["records"][0]["content"] == {"engine": "sqlite-wal"}
+            delta = dev.get_context("ctx_live", mode="delta", since_cursor="cur_000001")
+            assert len(delta["records"]) == 1 and delta["records"][0]["record_id"] == "rec_live_2"
+            print("[PASS] M4 Shared Context sync, snapshot, delta, and divergence detection")
+
+            # 8. M4: Cross-agent allowed_paths overlap detection
+            overlap_contract = {
+                "contract_id": "task_overlap_live",
+                "project_id": "project_macaw",
+                "objective": "Claim core/identity/**",
+                "requester_agent": dev.agent_id,
+                "assigned_agent": dev.agent_id,
+                "requirements": ["Claim path"],
+                "allowed_paths": ["core/identity/**"],
+                "deliverables": [{"deliverable_id": "d2", "name": "Patch", "kind": "commit"}],
+                "completion_conditions": ["Merged"],
+            }
+            dev.request_task(dev.agent_id, overlap_contract)
+            dev.update_task(dev.agent_id, "task_overlap_live", "PROPOSED", "ACCEPTED")
+            try:
+                res.request_task(
+                    res.agent_id,
+                    {
+                        **overlap_contract,
+                        "contract_id": "task_overlap_bad",
+                        "requester_agent": res.agent_id,
+                        "assigned_agent": res.agent_id,
+                        "allowed_paths": ["core/**"],
+                    },
+                )
+                raise AssertionError("Expected CONFLICT_DETECTED for overlapping allowed_paths")
+            except MacawError as exc:
+                assert exc.code == "CONFLICT_DETECTED", f"got {exc.code}"
+            conflicts = dev.get_conflicts()
+            assert any(c["kind"] == "path_overlap" for c in conflicts)
+            print("[PASS] M4 Cross-agent allowed_paths overlap rejected (CONFLICT_DETECTED)")
+
             print("\nAll cross-language Python SDK <-> Go macawd tests passed!")
             return 0
         finally:
