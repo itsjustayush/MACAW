@@ -20,6 +20,7 @@ func main() {
 	agentID := flag.String("agent-id", "agent.local/hub", "hub logical agent_id")
 	ownerID := flag.String("owner-id", "owner.local/alice", "hub owner_id")
 	devTestOwner := flag.Bool("trust-test-owner", false, "trust the TEST-ONLY conformance owner seed (owner.local/alice) for local testing")
+	trustOwnerKey := flag.String("trust-owner-key", "", "optional base64url 32-byte Ed25519 owner public key to trust")
 	flag.Parse()
 
 	ownerKP, err := identity.GenerateKeyPair()
@@ -53,6 +54,15 @@ func main() {
 
 	trustedOwners := map[string]ed25519.PublicKey{
 		ownerKP.KeyID: ownerKP.PublicKey,
+	}
+	if *trustOwnerKey != "" {
+		pub, err := identity.ParsePublicKey(*trustOwnerKey)
+		if err != nil {
+			log.Fatalf("invalid --trust-owner-key: %v", err)
+		}
+		kid := identity.ComputeKeyID(pub)
+		trustedOwners[kid] = pub
+		log.Printf("Trusting configured owner key %s", kid)
 	}
 	if *devTestOwner {
 		seed := sha256.Sum256([]byte("macaw:test-only-seed:v0.1:owner.local/alice"))

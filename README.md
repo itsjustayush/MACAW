@@ -15,9 +15,9 @@ MACAW is an open, language-agnostic communication and collaboration architecture
 | [`conformance/v0.1/`](conformance/v0.1/) | **M1 Active** | Deterministic, Ed25519-signed conformance test vectors (valid & invalid) |
 | [`tests/`](tests/) | **M1 Active** | Vector generator (`generate_vectors.py`) and Python verifier (`verify_conformance.py`) |
 | [`core/`](core/) | **M2 Active (Go 1.24)** | Zero-dependency Go reference server (handshake, registry, HTTP + WebSocket) + Go conformance suite |
-| [`examples/`](examples/) | **M1 Active** | End-to-end sample transcripts illustrating multi-agent workflows |
+| [`sdk/`](sdk/) | **M3 Active (Python & Go)** | Python SDK (`macaw-sdk`, stdlib HTTP/WS + `cryptography`) and Go client SDK (`sdk/go`) |
+| [`examples/`](examples/) | **M1–M3 Active** | Architecture walkthrough (`veyro-collaboration.md`) and live two-agent demo (`two_agent_demo.py`) |
 | [`docs/`](docs/) | **M1 Active** | Consolidated architecture overview and reference inspirations |
-| [`sdk/`](sdk/) | Planned (M3) | Python-first SDK, followed by Go, TypeScript, and Rust |
 | [`adapters/`](adapters/) | Planned (M6) | Optional adapters for MCP, Ollama, OpenAI, Git, and custom runtimes |
 | [`studio/`](studio/) | Planned (Post-M5) | Optional control-plane UI and session inspector |
 
@@ -51,6 +51,25 @@ Check health in another terminal:
 curl http://127.0.0.1:7700/macaw/v0.1/health
 ```
 
+### 3. Python & Go SDKs + Live Two-Agent Demo (M3)
+
+Run the automated cross-language E2E suite (compiles `macawd` and connects two Python SDK agents over HTTP & WebSocket):
+
+```bash
+python3 tests/test_python_sdk_live.py
+go -C sdk/go test -v ./...
+```
+
+Or run the interactive demo against a running `macawd`:
+
+```bash
+# Terminal 1
+cd core && go run ./cmd/macawd --addr 127.0.0.1:7700 --trust-test-owner
+
+# Terminal 2
+PYTHONPATH=sdk/python python3 examples/two_agent_demo.py
+```
+
 ## Specification Index
 
 1. [`specification/protocol.md`](specification/protocol.md) — Core lifecycle, handshake, transport negotiation, versioning, and delivery guarantees
@@ -68,7 +87,7 @@ curl http://127.0.0.1:7700/macaw/v0.1/health
 | --- | --- | --- |
 | **M1** | Protocol specification, message schemas, identity, and conformance vectors | **Complete (`v0.1-draft`)** |
 | **M2** | Go core server, handshake, registration, and HTTP/WebSocket messaging | **Complete (minimal reference server)** |
-| **M3** | Python and Go SDKs, agent discovery | Planned |
+| **M3** | Python and Go SDKs, agent discovery, and live two-agent demo | **Complete (`v0.1-alpha`)** |
 | **M4** | Shared Context Spaces, HLC event log, and synchronization | Planned |
 | **M5** | Task contracts, capability enforcement, and conflict resolution | Planned |
 | **M6** | Federation, distributed deployments, and MCP/Git/LLM adapters | Planned |
